@@ -11,6 +11,7 @@ with a constant in place of the score. That is why this module has no season gua
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
 import numpy as np
@@ -209,6 +210,46 @@ def run_power(z_path: Path, ref_dir: Path, season_dirs: dict[int, Path]) -> pd.D
         pd.read_csv(ref_dir / name),
         {s: pd.read_csv(d / name) for s, d in season_dirs.items()},
     )
+
+
+MANIFEST_FILES = (
+    "texts.csv",
+    "reddit_attribution.csv",
+    "parent_texts.csv",
+    "relevance.csv",
+    "sentiment.csv",
+    "players.csv",
+    "player_teams.csv",
+    "teams.csv",
+    "schedule.csv",
+    "statcast_pa.csv",
+    "savant_oaa_monthly.csv",
+)
+
+
+def file_manifest(data_dir: Path, names: tuple[str, ...] = MANIFEST_FILES) -> pd.DataFrame:
+    """(file, bytes, lines, sha256) for the pre-registration manifest. Files are hashed as
+    bytes and never parsed; `lines` counts newlines (multi-line CSV fields count each line)."""
+    rows = []
+    for name in names:
+        path = data_dir / name
+        if not path.exists():
+            rows.append({"file": name, "bytes": 0, "lines": 0, "sha256": "missing"})
+            continue
+        digest, lines = hashlib.sha256(), 0
+        with open(path, "rb") as f:
+            while block := f.read(1 << 20):
+                digest.update(block)
+                lines += block.count(b"\n")
+        rows.append(
+            {
+                "file": name,
+                "bytes": path.stat().st_size,
+                "lines": lines,
+                "sha256": digest.hexdigest(),
+            }
+        )
+    return pd.DataFrame(rows)
 
 
 def run(data_dir: Path, out_dir: Path) -> tuple[pd.DataFrame, pd.DataFrame]:

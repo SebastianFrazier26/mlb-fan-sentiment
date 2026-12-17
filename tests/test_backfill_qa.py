@@ -1,3 +1,5 @@
+import hashlib
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -147,3 +149,11 @@ def test_run_never_needs_sentiment_and_applies_relevance_and_own_team(tmp_path):
     assert not ((scope.scope == "team_subs") & (scope.group == "pitching")).any()
     assert set(fanbase["fanbase"]) == {"CHICubs", "baseball"}
     assert (tmp_path / "qa" / "qa_scope_counts.csv").exists()
+
+
+def test_file_manifest_hashes_bytes_and_flags_missing(tmp_path):
+    (tmp_path / "a.csv").write_bytes(b"x,y\n1,2\n")
+    m = qa.file_manifest(tmp_path, ("a.csv", "b.csv")).set_index("file")
+    assert m.loc["a.csv", ["bytes", "lines"]].tolist() == [8, 2]
+    assert m.loc["a.csv", "sha256"] == hashlib.sha256(b"x,y\n1,2\n").hexdigest()
+    assert m.loc["b.csv", "sha256"] == "missing"

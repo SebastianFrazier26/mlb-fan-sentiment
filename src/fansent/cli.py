@@ -318,6 +318,11 @@ def main(argv: list[str] | None = None) -> None:
         "trades); never reads sentiment.csv, so it is allowed on closed backfill seasons",
     )
     p.add_argument("--out", help="Output dir (default: <data-dir>/qa)")
+    p.add_argument(
+        "--manifest",
+        action="store_true",
+        help="Only write manifest.csv (bytes, lines, sha256 of the season's data files)",
+    )
 
     p = sub.add_parser(
         "repl-power",
@@ -619,8 +624,15 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "qa-counts":
         from . import backfill_qa
 
-        scope, _ = backfill_qa.run(data_dir, Path(args.out) if args.out else data_dir / "qa")
-        print(scope.to_string(index=False))
+        out = Path(args.out) if args.out else data_dir / "qa"
+        if args.manifest:
+            out.mkdir(parents=True, exist_ok=True)
+            manifest = backfill_qa.file_manifest(data_dir)
+            manifest.to_csv(out / "manifest.csv", index=False)
+            print(manifest.to_string(index=False))
+        else:
+            scope, _ = backfill_qa.run(data_dir, out)
+            print(scope.to_string(index=False))
     elif args.command == "repl-power":
         from . import backfill_qa
 
