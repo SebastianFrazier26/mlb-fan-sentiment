@@ -312,6 +312,28 @@ def main(argv: list[str] | None = None) -> None:
             p.add_argument("--s2-dir", required=True, help="fansent skill-luck output dir")
             p.add_argument("--boot", type=int, default=199)
 
+    p = sub.add_parser(
+        "qa-counts",
+        help="Counts-only QA of a season data dir (kept mentions, player-days, units, pairs, "
+        "trades); never reads sentiment.csv, so it is allowed on closed backfill seasons",
+    )
+    p.add_argument("--out", help="Output dir (default: <data-dir>/qa)")
+
+    p = sub.add_parser(
+        "repl-power",
+        help="Per-season replication power: reference z scaled by each season's QA counts",
+    )
+    p.add_argument("--z", required=True, help="CSV with analysis, label, z2026")
+    p.add_argument("--ref", required=True, help="Dir with the reference qa_scope_counts.csv")
+    p.add_argument(
+        "--season",
+        action="append",
+        required=True,
+        metavar="YEAR=DIR",
+        help="Season and the dir with its qa_scope_counts.csv (repeat per season)",
+    )
+    p.add_argument("--out", help="Write the table to this CSV")
+
     p = sub.add_parser("schedule", help="Fetch the season's final games -> schedule.csv")
     p.add_argument("--season", type=int, default=2026)
 
@@ -594,6 +616,19 @@ def main(argv: list[str] | None = None) -> None:
         else:
             res = mod.run(data_dir, args.season, prereg, args.out)
         print(res.to_string(index=False))
+    elif args.command == "qa-counts":
+        from . import backfill_qa
+
+        scope, _ = backfill_qa.run(data_dir, Path(args.out) if args.out else data_dir / "qa")
+        print(scope.to_string(index=False))
+    elif args.command == "repl-power":
+        from . import backfill_qa
+
+        seasons = {int(y): Path(d) for y, d in (s.split("=", 1) for s in args.season)}
+        table = backfill_qa.run_power(Path(args.z), Path(args.ref), seasons)
+        if args.out:
+            table.to_csv(args.out, index=False)
+        print(table.round(3).to_string(index=False))
     elif args.command == "schedule":
         from . import schedule
 

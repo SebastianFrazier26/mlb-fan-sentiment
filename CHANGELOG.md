@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-17
+
+- `fansent qa-counts`: counts-only QA of a season data dir (kept mentions, player-days,
+  player-weeks, units, S4 pairs, trade events, per scope and per fanbase). It never opens
+  `sentiment.csv`, so it may run on backfilled seasons before the pre-registration is frozen.
+- `fansent repl-power`: per-season replication power, the 2026 z of each analysis scaled by
+  the square root of each backfilled season's count ratio.
+
 ## 2026-11-23
 
 - Reverse-direction study started (design: `docs/superpowers/specs/2026-11-23-reverse-direction-design.md`).
