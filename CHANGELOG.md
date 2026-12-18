@@ -7,6 +7,11 @@
   `sentiment.csv`, so it may run on backfilled seasons before the pre-registration is frozen.
 - `fansent repl-power`: per-season replication power, the 2026 z of each analysis scaled by
   the square root of each backfilled season's count ratio.
+- `fansent qa-counts --manifest`: bytes, lines and sha256 of a season's data files.
+- `docs/preregistration-reverse.md`: DRAFT pre-registration of the reverse-direction study
+  for owner sign-off. Not frozen; open points O1-O7 listed in the file. 2024 and 2025 were
+  matched and scored locally with the frozen models (counts only looked at); 2023 is not
+  collected.
 
 ## 2026-11-23
 
