@@ -311,6 +311,16 @@ def split_half_reliability(games: pd.DataFrame, sc_daily: pd.DataFrame | None) -
     return pd.DataFrame(rows)
 
 
+def boot_p(draws) -> float:
+    """Two-sided bootstrap p of dL = 0 over the finite draws (a NaN draw is neither <= 0 nor
+    >= 0, so counting it in the denominator would shrink p)."""
+    d = np.asarray(draws, dtype=float)
+    d = d[np.isfinite(d)]
+    if d.size == 0:
+        return float("nan")
+    return float(min(1.0, 2 * min((d <= 0).mean(), (d >= 0).mean()) + 1 / (d.size + 1)))
+
+
 def write_meta(out_dir: Path, season: int, min_mentions: int, n_boot: int, seed: int) -> None:
     meta = registered_s2_meta(season) | {"min_mentions": min_mentions, "n_boot": n_boot}
     pd.Series(meta | {"seed": seed}).to_csv(out_dir / S2_META_FILE, header=False)
@@ -364,7 +374,7 @@ def run(
     import datetime as dt
 
     from .multitest import correct
-    from .reaction import require_open_season
+    from .reaction import boot_summary, require_open_season
 
     require_open_season(season, prereg)
     out_dir = out_dir or data_dir / "runs" / f"{dt.datetime.now(dt.UTC).date()}-skill-luck"
@@ -377,9 +387,7 @@ def run(
         f, bn = team[team["group"] == group], bench[bench["group"] == group]
         fit = fit_s2(f, bn, group)
         boot = bootstrap_dl(f, bn, group, n_boot, seed, by_fanbase=True)
-        d = boot["dL"].to_numpy()
-        p = float(min(1.0, 2 * min((d <= 0).mean(), (d >= 0).mean()) + 1 / (n_boot + 1)))
-        lo, hi = np.nanquantile(d, [0.025, 0.975])
+        se, lo, hi, dropped = boot_summary(boot["dL"])
         results.append(
             {
                 "analysis": aid,
@@ -387,10 +395,11 @@ def run(
                 "dL": fit.dL,
                 "L_fan": luck_share(fit.b, group),
                 "L_bench": luck_share(fit.w, group),
-                "se_boot": float(np.nanstd(d, ddof=1)),
+                "se_boot": se,
                 "lo95": lo,
                 "hi95": hi,
-                "p_boot": p,
+                "boot_dropped": dropped,
+                "p_boot": boot_p(boot["dL"]),
                 "n_fan_weeks": fit.n_fan,
                 "n_bench_weeks": fit.n_bench,
             }

@@ -338,5 +338,28 @@ def test_accuracy_run_end_to_end(season, tmp_path):
     assert list(res["label"].str.split().str[0]) == ["hitting", "pitching"]
     assert (res["n_units"] > 10).all() and (res["family"] == "F7").all()
     assert res["r_s1_y1"].iloc[0] > 0
+    assert (res["r_partial_boot_dropped"] == 0).all() and (res["tests_dropped"] == 0).all()
     with pytest.raises(SystemExit):
         accuracy.run(season, 2025, n_boot=0, out_dir=tmp_path)
+
+
+def test_boot_summary_counts_dropped_draws():
+    se, lo, hi, dropped = reaction.boot_summary([1.0, 2.0, np.nan, 3.0, np.inf])
+    assert dropped == 2 and se == pytest.approx(1.0)
+    assert lo == pytest.approx(1.05) and hi == pytest.approx(2.95)
+    assert np.isnan(reaction.boot_summary([])[0]) and reaction.boot_summary([])[3] == 0
+
+
+def test_oi_rows_report_dropped_draws(season, tmp_path):
+    res = _react(season, tmp_path)
+    oi = res[res.index.get_level_values(1).str.endswith("OI")]
+    assert (oi["boot_dropped"] == 0).all()
+
+
+def test_skill_luck_boot_p_ignores_nan_draws():
+    from fansent import skill_luck
+
+    d = np.array([0.5] * 18 + [-0.5] * 2)
+    with_nan = np.concatenate([d, [np.nan] * 20])
+    assert skill_luck.boot_p(with_nan) == pytest.approx(skill_luck.boot_p(d))
+    assert skill_luck.boot_p(d) == pytest.approx(2 * 2 / 20 + 1 / 21)

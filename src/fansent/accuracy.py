@@ -23,7 +23,13 @@ from scipy.stats import norm
 from . import daypanel as dp
 from .multitest import correct
 from .panel import load_fanbase_teams, load_team_subreddits
-from .reaction import LEAGUE_FANBASE, REGISTERED_DRAWS, load_inputs, require_open_season
+from .reaction import (
+    LEAGUE_FANBASE,
+    REGISTERED_DRAWS,
+    boot_summary,
+    load_inputs,
+    require_open_season,
+)
 
 MIN_FIRST_HALF_MENTIONS = 20
 MIN_EXPOSURE = {"hitting": 100, "pitching": 80}
@@ -155,8 +161,9 @@ def run(
         if n_boot:
             boot = bootstrap(u, n_boot, seed)
             for col in ("r_partial", "r_s1_y1", "r_s1_y2"):
-                lo, hi = np.nanquantile(boot[col], [0.025, 0.975])
-                row[f"{col}_lo95"], row[f"{col}_hi95"] = float(lo), float(hi)
+                _, lo, hi, dropped = boot_summary(boot[col])
+                row[f"{col}_lo95"], row[f"{col}_hi95"] = lo, hi
+                row[f"{col}_boot_dropped"] = dropped
         rows.append(row)
     res = pd.DataFrame(rows)
     res["family"] = "F7"

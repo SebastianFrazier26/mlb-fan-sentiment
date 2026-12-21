@@ -283,6 +283,7 @@ def run(
         est = fn(panel)
         boot = bootstrap_by_fanbase(panel, fn, n_boot, seed + 1)
         se = robust_se(boot).reindex(est.index)
+        dropped = boot.reindex(columns=est.index).isna().sum()
         ok = est.notna() & se.notna() & (se > 0)
         post = normal_normal_gibbs(est[ok].to_numpy(), se[ok].to_numpy(), seed=seed)
         th = post["theta"].reshape(-1, int(ok.sum()))
@@ -309,6 +310,7 @@ def run(
                     "fanbase": est[ok].index,
                     "estimate": est[ok].to_numpy(),
                     "se_boot": se[ok].to_numpy(),
+                    "boot_dropped": dropped[ok].to_numpy(),
                     "theta_mean": th.mean(axis=0),
                     "theta_lo95": lo,
                     "theta_hi95": hi,

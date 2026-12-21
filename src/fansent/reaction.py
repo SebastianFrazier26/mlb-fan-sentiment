@@ -269,6 +269,19 @@ def block_bootstrap_oi(
     return out
 
 
+def boot_summary(draws) -> tuple[float, float, float, int]:
+    """(SE, 2.5% and 97.5% quantiles, number of draws dropped) over the finite bootstrap
+    draws. A draw is NaN when its resample cannot be fitted; the count is reported beside
+    the interval rather than dropped silently."""
+    d = np.asarray(draws, dtype=float)
+    ok = d[np.isfinite(d)]
+    dropped = int(d.size - ok.size)
+    if ok.size < 2:
+        return float("nan"), float("nan"), float("nan"), dropped
+    lo, hi = np.quantile(ok, [0.025, 0.975])
+    return float(np.std(ok, ddof=1)), float(lo), float(hi), dropped
+
+
 def load_inputs(
     data_dir: Path, sentiment_file: str = SENTIMENT_FILE, explicit_only: bool = False
 ) -> dict[str, pd.DataFrame]:
@@ -508,13 +521,8 @@ def run(
             res = fit_overreaction(sub, n_lags, control)
             coef_tables.append(res.table().assign(analysis=f"{aid}-{grp}"))
             oi, b_u, b_s = oi_from(res, n_lags, scale)
-            boot = block_bootstrap_oi(sub, n_lags, scale, n_boot, seed, control) if n_boot else None
-            se = float(np.nanstd(boot, ddof=1)) if boot is not None else float("nan")
-            lo, hi = (
-                np.nanquantile(boot, [0.025, 0.975])
-                if boot is not None
-                else (float("nan"), float("nan"))
-            )
+            boot = block_bootstrap_oi(sub, n_lags, scale, n_boot, seed, control) if n_boot else []
+            se, lo, hi, dropped = boot_summary(boot)
             # The null of interest is OI = 0 (rational), tested through B_s and its CR1 SE
             # rather than through the bootstrap SE of a ratio.
             _, bs_se = _sum_stat(res, [f"s_l{lag}" for lag in range(n_lags + 1)])
@@ -527,6 +535,7 @@ def run(
                 {
                     "oi_lo95": lo,
                     "oi_hi95": hi,
+                    "boot_dropped": dropped,
                     "B_u": b_u,
                     "B_s": b_s,
                     "B_s_se": bs_se,

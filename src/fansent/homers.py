@@ -162,12 +162,8 @@ def run(data_dir, season: int, prereg, s1_dir, s2_dir, out_dir, n_boot: int = 99
         f, bn = lg[lg["group"] == group], bench[bench["group"] == group]
         fit = skill_luck.fit_s2(f, bn, group)
         boot = skill_luck.bootstrap_dl(f, bn, group, n_boot, seed)
-        est, se = diff(
-            s2.loc[group, "dL"],
-            s2.loc[group, "se_boot"],
-            fit.dL,
-            float(np.nanstd(boot["dL"], ddof=1)),
-        )
+        se_lg, _, _, dropped = reaction.boot_summary(boot["dL"])
+        est, se = diff(s2.loc[group, "dL"], s2.loc[group, "se_boot"], fit.dL, se_lg)
         rows.append(
             {
                 "analysis": "A15",
@@ -176,6 +172,8 @@ def run(data_dir, season: int, prereg, s1_dir, s2_dir, out_dir, n_boot: int = 99
                 "se": se,
                 "n": fit.n_fan,
                 "dL_baseball": fit.dL,
+                "boot_dropped": dropped,
+                "boot_dropped_s2": s2.loc[group].get("boot_dropped", np.nan),
             }
         )
     res = pd.DataFrame(rows)
