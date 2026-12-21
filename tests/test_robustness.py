@@ -193,6 +193,19 @@ def test_explicit_only_drops_reply_inherited(season):
     assert len(explicit) == n_explicit < len(all_m)
 
 
+def test_duplicate_relevance_keys_fail_loudly(tmp_path):
+    data = _season(tmp_path / "d", n_hit=2, n_pitch=1)
+    s = pd.read_csv(data / "sentiment.csv", dtype={"player_id": str})
+    rel = s[["text_id", "player_id"]].assign(kept=1)
+    rel.to_csv(data / "relevance.csv", index=False)
+    n = len(reaction.load_inputs(data)["mentions"])
+    rel.iloc[:3].assign(kept=0).to_csv(data / "relevance.csv", index=False)
+    assert len(reaction.load_inputs(data)["mentions"]) == n - 3
+    pd.concat([rel, rel.iloc[:2]]).to_csv(data / "relevance.csv", index=False)
+    with pytest.raises(SystemExit, match="2 duplicated"):
+        reaction.load_inputs(data)
+
+
 def test_sentiment_file_swaps_scorer(season, tmp_path):
     res = _react(season, tmp_path, sentiment_file="sentiment_flipped.csv")
     assert res.loc[("A1", "hitting b_0"), "z"] < -3

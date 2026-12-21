@@ -264,7 +264,13 @@ def load_inputs(
             usecols=["text_id", "player_id", "kept"],
             dtype={"text_id": str, "player_id": str},
         )
-        sent = sent.merge(rel, on=["text_id", "player_id"], how="left")
+        dup = int(rel.duplicated(["text_id", "player_id"]).sum())
+        if dup:
+            raise SystemExit(
+                f"{rel_path}: {dup} duplicated (text_id, player_id) rows; the merge into the "
+                "sentiment rows would multiply them. Deduplicate the relevance file first."
+            )
+        sent = sent.merge(rel, on=["text_id", "player_id"], how="left", validate="many_to_one")
         sent = sent[sent["kept"].fillna(1) == 1].drop(columns="kept")
     ts = pd.read_csv(
         data_dir / TEXTS_FILE,
