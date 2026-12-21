@@ -230,11 +230,23 @@ def test_sentiment_file_swaps_scorer(season, tmp_path):
     assert res.loc[("A1", "hitting b_0"), "z"] < -3
 
 
-def test_min_mentions_thins_the_panel(season, tmp_path):
-    base = _react(season, tmp_path / "a")
-    thin = _react(season, tmp_path / "b", min_mentions=3)
-    key = ("A1", "hitting b_0")
-    assert thin.loc[key, "n_obs"] < base.loc[key, "n_obs"]
+def test_min_mentions_drops_exactly_the_thin_fan_days(season, tmp_path):
+    keys = ["fanbase", "player_id", "fan_day"]
+    base, *_ = reaction.build(season, 2026, 7, 5)
+    thin, *_ = reaction.build(season, 2026, 7, 5, variant=reaction.Variant(min_mentions=3))
+    assert 0 < len(thin) < len(base) and thin["n_mentions"].min() >= 3
+    expected = base[base["n_mentions"] >= 3].sort_values(keys).reset_index(drop=True)
+    pd.testing.assert_frame_equal(thin.sort_values(keys).reset_index(drop=True), expected)
+
+    res = _react(season, tmp_path, min_mentions=3)
+    sub = expected[(expected["fanbase"] != reaction.LEAGUE_FANBASE)]
+    sub = sub[sub["group"] == "hitting"]
+    fit = reaction.fit_daily_dl(sub, 7)
+    row = res.loc[("A1", "hitting b_0")]
+    assert row["n_obs"] == len(sub)
+    assert row["estimate"] == pytest.approx(fit.coef[fit.names.index("vz_l0")], rel=1e-12)
+    meta = pd.read_csv(tmp_path / "s1_meta.csv", header=None, index_col=0)[1]
+    assert meta["min_mentions"] == "3" and int(meta["day_rows"]) == len(thin)
 
 
 def test_xwraa_value_runs(season, tmp_path):
