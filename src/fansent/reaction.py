@@ -307,6 +307,15 @@ def check_sentiment_file(data_dir: Path, name: str) -> None:
         raise SystemExit(f"--sentiment-file {name!r}: {path} is not a file")
 
 
+def require_unique_keys(df: pd.DataFrame, path: Path) -> None:
+    dup = int(df.duplicated(["text_id", "player_id"]).sum())
+    if dup:
+        raise SystemExit(
+            f"{path}: {dup} duplicated (text_id, player_id) rows; merging would count those "
+            "mentions more than once. Deduplicate the file first."
+        )
+
+
 def load_inputs(
     data_dir: Path, sentiment_file: str = SENTIMENT_FILE, explicit_only: bool = False
 ) -> dict[str, pd.DataFrame]:
@@ -319,6 +328,7 @@ def load_inputs(
         usecols=["text_id", "source", "subreddit", "player_id", "compound"],
         dtype={"text_id": str, "player_id": str},
     )
+    require_unique_keys(sent, data_dir / sentiment_file)
     sent = sent[sent["source"] == dp.REDDIT_SOURCE]
     rel_path = data_dir / RELEVANCE_FILE
     if rel_path.exists():
@@ -327,12 +337,7 @@ def load_inputs(
             usecols=["text_id", "player_id", "kept"],
             dtype={"text_id": str, "player_id": str},
         )
-        dup = int(rel.duplicated(["text_id", "player_id"]).sum())
-        if dup:
-            raise SystemExit(
-                f"{rel_path}: {dup} duplicated (text_id, player_id) rows; the merge into the "
-                "sentiment rows would multiply them. Deduplicate the relevance file first."
-            )
+        require_unique_keys(rel, rel_path)
         sent = sent.merge(rel, on=["text_id", "player_id"], how="left", validate="many_to_one")
         sent = sent[sent["kept"].fillna(1) == 1].drop(columns="kept")
     ts = pd.read_csv(

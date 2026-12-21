@@ -252,6 +252,16 @@ def test_duplicate_relevance_keys_fail_loudly(tmp_path):
         reaction.load_inputs(data)
 
 
+def test_duplicate_sentiment_keys_fail_loudly(tmp_path):
+    data = _season(tmp_path / "d", n_hit=2, n_pitch=1)
+    n = len(reaction.load_inputs(data)["mentions"])
+    s = pd.read_csv(data / "sentiment.csv", dtype={"player_id": str})
+    pd.concat([s, s.iloc[:4]]).to_csv(data / "sentiment_dup.csv", index=False)
+    with pytest.raises(SystemExit, match="sentiment_dup.csv: 4 duplicated"):
+        reaction.load_inputs(data, "sentiment_dup.csv")
+    assert len(reaction.load_inputs(data)["mentions"]) == n
+
+
 def test_sentiment_file_swaps_scorer(season, tmp_path):
     res = _react(season, tmp_path, sentiment_file="sentiment_flipped.csv")
     assert res.loc[("A1", "hitting b_0"), "z"] < -3
