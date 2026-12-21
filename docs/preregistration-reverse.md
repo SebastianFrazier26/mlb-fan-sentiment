@@ -154,7 +154,7 @@ Everything below was known when this draft was written. Nothing else was.
 | Scoring code | this repo, `sentiment.py` and `classifier/` unchanged since `de21c31` |
 | Analysis code | this repo, commit **to be filled at freeze** |
 | R3 comparison scorer | `vaderSentiment` 3.3.2 (pinned in `pyproject.toml`; lexicon as shipped, no baseball overlay), compound of the comment body, applied by `fansent score-vader` to exactly the relevance-kept rows of `sentiment.csv` |
-| Bootstrap and permutation | B = 999 for every bootstrap and permutation, seed 0 (owner decision 2026-12-20; the code default since 2026-12-21; see D1) |
+| Bootstrap and permutation | B = 999 for every bootstrap and permutation, seed 0 (owner decision 2026-12-20; the code default since 2026-12-21; see D1). A draw whose resample cannot be fitted (NaN) is left out of the interval and counted beside it (`boot_dropped`, since 2026-12-21) |
 
 Data manifest (bytes, newline count and sha256 of each file; `fansent qa-counts --manifest`):
 
@@ -292,7 +292,9 @@ to read an A5 result cautiously. Uncontrolled OI (A4u; A5u), VADER: 0.93 (4.2), 
 ## Decision rules
 
 1. **Within a season.** Benjamini-Hochberg within each family at q < 0.05; Holm reported
-   beside it. F1s is its own family and never rescues or sinks F1.
+   beside it. F1s is its own family and never rescues or sinks F1. A test whose p-value
+   cannot be computed is left out of its family (m = the computable tests), keeps no q, and
+   the number left out is written beside the q-values (`tests_dropped`, since 2026-12-21).
 2. **Across seasons (owner decision Q1).** A claim is **confirmed** only if its test passes
    rule 1, with the registered direction, in 2023 and in 2024 and in 2025 separately. There
    is no pooled test. A pooled three-season estimate may be shown as description. **OPEN
@@ -305,9 +307,16 @@ to read an A5 result cautiously. Uncontrolled OI (A4u; A5u), VADER: 0.93 (4.2), 
    group's same-day reaction b_0 from the registered S1a fit. A group fails if b_-1 rejects
    zero at 0.05 (two-sided, CR1) **and** |b_-1| > 0.10 |b_0|. A season fails alignment if
    either group fails. A season that fails is reported in full, with its S1 results marked
-   "failed alignment"; they do not count toward confirmation under rule 2. Code:
-   `fansent react --lead-placebo` (`reaction.alignment_fails`; `alignment` in
-   `s1_meta.csv`). Agent reading, for the owner to correct: the comparison is in absolute
+   "failed alignment"; they do not count toward confirmation under rule 2. If a group's
+   lead test cannot be computed (its SE is 0 or not finite, or the lead or b_0 is not
+   finite) the gate is **undefined** for that group, and the season is undefined unless the
+   other group fails. **OPEN O8:** whether undefined counts as passed; until the owner
+   rules, the code treats it as not passed. Code: `fansent react --lead-placebo`
+   (`reaction.alignment_gate`; the season's `alignment` and `alignment_passed` in
+   `s1_meta.csv` and on every S1 row of `s1_results.csv`, the row's own group result in
+   `group_gate`; the ruling goes in
+   `reaction.UNDEFINED_GATE_COUNTS_AS_PASS`). With b_0 = 0 any significant lead fails.
+   Agent reading, for the owner to correct: the comparison is in absolute
    size, so a large significant negative lead fails too; "failed alignment" applies to the
    S1 tests (F1, F1s) that are built on the fan-day panel.
 5. **One run.** Each season is analysed once with the pinned code and inputs. A rerun is
@@ -460,6 +469,10 @@ Resolved 2026-12-21: O5 and O6 (below, kept for the record).
   `uv run fansent --data-dir data/seasons/2023 score-vader`.
 - **O7. Public timestamp.** Pushing the freeze commit gives it one; held by the owner
   (design Q6).
+- **O8. Undefined alignment gate (raised by the PR #21 review, 2026-12-21).** When the R6
+  lead test cannot be computed in a group (decision rule 4), is the gate passed, failed, or
+  is the season reported as "alignment not established"? The code records "undefined" and
+  for now treats it as not passed.
 
 ## Anything not specified here
 

@@ -2,6 +2,29 @@
 
 ## 2026-12-21
 
+- Review fixes for the reverse-direction study (PR #21 review), before any 2023-2025 run:
+  - BH and Holm leave a NaN p-value out of its family instead of turning every q in the
+    family into NaN; every results file gains `tests_dropped` (rows left out).
+  - `fansent homers` (A14, A15) refuses S1 / S2 run directories whose metadata does not
+    match the requested season, the registered settings, or the hash of its own input files
+    (`inputs_sha256`, with `data_dir`, now in `s1_meta.csv` and the new `s2_meta.csv`, which
+    `fansent skill-luck` writes from the run's actual settings). Its own bootstrap is fixed
+    at the registered 999 draws.
+  - `relevance.csv` or the sentiment file with a duplicated `(text_id, player_id)` is
+    refused at load (it would have counted mentions more than once).
+  - The R6 alignment gate is three-way: pass, fail, or undefined (lead test not computable).
+    Undefined counts as not passed until the owner rules (open point O8). R6 rows: column
+    `gate_fail` replaced by `gate`; `s1_meta.csv` and every S1 row gain the season's
+    `alignment` and `alignment_passed` (a season fails if either group fails), and S1 rows
+    keep their own group's result in `group_gate`.
+  - Bootstrap intervals report the number of NaN draws left out (`boot_dropped`); the S2
+    bootstrap p is computed over the finite draws.
+  - CLI checks: `--cutoff-hour` 0..23, `--min-mentions` >= 1, `--lags` >= 0, `--boot` >= 2
+    (or 0 where a command can skip the bootstrap), `--sentiment-file` must be a file inside
+    the data dir, `repl-power --season` must be `YEAR=DIR`. `fansent schedule` caches a
+    season, and writes `schedule.csv`, only once every game in it is final.
+  - 2026 registered S1 numbers unchanged (re-run without bootstrap matches the 2026-12-21
+    run exactly).
 - `fansent react --lead-placebo` now applies the R6 alignment gate (owner decision
   2026-12-21): a group fails if its lead slope is significant at 0.05 and larger than 10% of
   the same-day reaction b_0. R6 rows gain `b_0`, `lead_share`, `gate_fail`; `s1_meta.csv`

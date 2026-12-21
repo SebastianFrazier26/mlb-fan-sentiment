@@ -103,7 +103,7 @@ def run(data_dir, season: int, prereg, out_dir) -> pd.DataFrame:
     from pathlib import Path
 
     from . import reaction
-    from .multitest import benjamini_hochberg, holm
+    from .multitest import correct
     from .panel import load_fanbase_teams
 
     reaction.require_open_season(season, prereg)
@@ -122,7 +122,6 @@ def run(data_dir, season: int, prereg, out_dir) -> pd.DataFrame:
     res["p"] = 2 * norm.sf(np.abs(res["estimate"] / res["se"]))
     res["n_events"] = len(events)
     res["family"] = "F6"
-    res["q_bh"] = benjamini_hochberg(res["p"].to_numpy())
-    res["p_holm"] = holm(res["p"].to_numpy())
+    res["q_bh"], res["p_holm"], res["tests_dropped"] = correct(res["p"].to_numpy())
     res.to_csv(out_dir / "s6_results.csv", index=False)
     return res

@@ -15,12 +15,14 @@ surprise, at median pre-game exposure, that the talent update does not justify.
 Robustness variants (design R1-R7; descriptive, no tests) are switches on `run`: R1
 `cutoff_hour`, R2 `explicit_only`, R3 `sentiment_file`, R4 `value="xwraa"`, R5
 `min_mentions`, R6 `lead_placebo`, R7 `drop_pregame`. R6 is also a validity gate
-(`alignment_fails`; the result is `alignment` in s1_meta.csv).
+(`alignment_gate`: pass / fail / undefined per group; the season result is `alignment` in
+s1_meta.csv and every S1 row carries its group's result).
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -29,7 +31,7 @@ import pandas as pd
 from scipy.stats import norm
 
 from . import daypanel as dp
-from .multitest import benjamini_hochberg, holm
+from .multitest import correct
 from .panel import load_fanbase_teams, load_team_subreddits
 from .schedule import SCHEDULE_FILE
 from .util import (
@@ -52,14 +54,50 @@ GATE_ALPHA = 0.05
 GATE_RATIO = 0.10
 
 
-def alignment_fails(lead: float, lead_se: float, b0: float) -> bool:
-    """R6 gate: a group fails fan-day alignment if its lead slope rejects at GATE_ALPHA and is
-    larger in size than GATE_RATIO of the same-day reaction b_0. Sizes are absolute, so a
-    strong negative lead fails too; an undefined test (se 0 or NaN) does not fail."""
-    if not np.isfinite(lead_se) or lead_se <= 0:
-        return False
+GATE_PASS, GATE_FAIL, GATE_UNDEFINED, GATE_NOT_RUN = "pass", "fail", "undefined", "not run"
+# OWNER RULING PENDING (review of PR #21, 2026-12-21): does an "undefined" gate (the lead test
+# could not be computed) count as passed for confirmation? Until the owner rules it does not.
+# This flag is the only place the ruling goes.
+UNDEFINED_GATE_COUNTS_AS_PASS = False
+
+
+def alignment_gate(lead: float, lead_se: float, b0: float) -> str:
+    """R6 gate for one group: "fail" if its lead slope rejects at GATE_ALPHA and is larger in
+    size than GATE_RATIO of the same-day reaction b_0 (sizes absolute, so a strong negative
+    lead fails too; with b_0 = 0 any significant lead fails), "pass" otherwise, "undefined"
+    when the test cannot be computed (lead, its SE or b_0 not finite, or SE <= 0)."""
+    if not np.isfinite([lead, lead_se, b0]).all() or lead_se <= 0:
+        return GATE_UNDEFINED
     p = 2 * norm.sf(abs(lead / lead_se))
-    return bool(p < GATE_ALPHA and abs(lead) > GATE_RATIO * abs(b0))
+    return GATE_FAIL if p < GATE_ALPHA and abs(lead) > GATE_RATIO * abs(b0) else GATE_PASS
+
+
+def season_alignment(gates: dict[str, str]) -> str:
+    """A season fails if either group fails; otherwise it is undefined if either is."""
+    if not gates:
+        return GATE_NOT_RUN
+    for result in (GATE_FAIL, GATE_UNDEFINED):
+        if result in gates.values():
+            return result
+    return GATE_PASS
+
+
+def mark_alignment(res: pd.DataFrame, gate: dict[str, str]) -> pd.DataFrame:
+    """Every S1 row gets the season's gate result (decision rule 4: the season fails if either
+    group fails, and then no S1 row counts) as `alignment` / `alignment_passed`; `group_gate`
+    keeps the row's own group result for the reader."""
+    season = season_alignment(gate)
+    group = res["label"].str.extract("(hitting|pitching)", expand=False)
+    return res.assign(
+        alignment=season,
+        alignment_passed=alignment_passed(season),
+        group_gate=group.map(gate).fillna(GATE_NOT_RUN),
+    )
+
+
+def alignment_passed(result: str) -> bool:
+    """Whether S1 results under this gate result may count toward confirmation."""
+    return result == GATE_PASS or (result == GATE_UNDEFINED and UNDEFINED_GATE_COUNTS_AS_PASS)
 
 
 def require_open_season(season: int, prereg: Path | None) -> None:
@@ -245,17 +283,52 @@ def block_bootstrap_oi(
     return out
 
 
+def boot_summary(draws) -> tuple[float, float, float, int]:
+    """(SE, 2.5% and 97.5% quantiles, number of draws dropped) over the finite bootstrap
+    draws. A draw is NaN when its resample cannot be fitted; the count is reported beside
+    the interval rather than dropped silently."""
+    d = np.asarray(draws, dtype=float)
+    ok = d[np.isfinite(d)]
+    dropped = int(d.size - ok.size)
+    if ok.size < 2:
+        return float("nan"), float("nan"), float("nan"), dropped
+    lo, hi = np.quantile(ok, [0.025, 0.975])
+    return float(np.std(ok, ddof=1)), float(lo), float(hi), dropped
+
+
+def check_sentiment_file(data_dir: Path, name: str) -> None:
+    """R3's scored file must be an existing file inside the data dir (no absolute paths or
+    `..` escapes)."""
+    root = Path(data_dir).resolve()
+    path = (root / name).resolve()
+    if not path.is_relative_to(root):
+        raise SystemExit(f"--sentiment-file {name!r} resolves outside the data dir {root}")
+    if not path.is_file():
+        raise SystemExit(f"--sentiment-file {name!r}: {path} is not a file")
+
+
+def require_unique_keys(df: pd.DataFrame, path: Path) -> None:
+    dup = int(df.duplicated(["text_id", "player_id"]).sum())
+    if dup:
+        raise SystemExit(
+            f"{path}: {dup} duplicated (text_id, player_id) rows; merging would count those "
+            "mentions more than once. Deduplicate the file first."
+        )
+
+
 def load_inputs(
     data_dir: Path, sentiment_file: str = SENTIMENT_FILE, explicit_only: bool = False
 ) -> dict[str, pd.DataFrame]:
     """Kept Reddit mentions with timestamps, plus players and weekly rosters. sentiment_file
     swaps the scorer (R3: a VADER-scored file); explicit_only drops reply-inherited mentions
     (R2), keeping only rows the attribution sidecar marks `explicit`."""
+    check_sentiment_file(data_dir, sentiment_file)
     sent = pd.read_csv(
         data_dir / sentiment_file,
         usecols=["text_id", "source", "subreddit", "player_id", "compound"],
         dtype={"text_id": str, "player_id": str},
     )
+    require_unique_keys(sent, data_dir / sentiment_file)
     sent = sent[sent["source"] == dp.REDDIT_SOURCE]
     rel_path = data_dir / RELEVANCE_FILE
     if rel_path.exists():
@@ -264,7 +337,8 @@ def load_inputs(
             usecols=["text_id", "player_id", "kept"],
             dtype={"text_id": str, "player_id": str},
         )
-        sent = sent.merge(rel, on=["text_id", "player_id"], how="left")
+        require_unique_keys(rel, rel_path)
+        sent = sent.merge(rel, on=["text_id", "player_id"], how="left", validate="many_to_one")
         sent = sent[sent["kept"].fillna(1) == 1].drop(columns="kept")
     ts = pd.read_csv(
         data_dir / TEXTS_FILE,
@@ -299,6 +373,83 @@ class Variant:
 
 
 REGISTERED = Variant()
+REGISTERED_LAGS = 7
+REGISTERED_CUTOFF_HOUR = 5
+S1_META_FILE = "s1_meta.csv"
+
+
+def registered_s1_meta(season: int) -> dict:
+    """s1_meta.csv fields a run must carry to count as the registered S1 run of `season`."""
+    return {
+        "season": season,
+        "n_lags": REGISTERED_LAGS,
+        "cutoff_hour": REGISTERED_CUTOFF_HOUR,
+        "drop_pregame": False,
+        "explicit_only": REGISTERED.explicit_only,
+        "sentiment_file": REGISTERED.sentiment_file,
+        "value": REGISTERED.value,
+        "min_mentions": REGISTERED.min_mentions,
+        "n_boot": REGISTERED_DRAWS,
+    }
+
+
+def gamelog_dir(data_dir: Path, season: int) -> Path:
+    return Path(data_dir) / "raw" / "mlb" / "gamelogs" / str(season)
+
+
+def input_digest(data_dir: Path, season: int, files: list[str]) -> str:
+    """sha256 over the named data files (name + bytes; a missing file hashes as missing) and
+    every game log of the season. Recorded in run metadata so a run on another copy of the
+    data with the same season label cannot pass for this one."""
+    h = hashlib.sha256()
+    data_dir = Path(data_dir)
+    gl = gamelog_dir(data_dir, season)
+    logs = sorted(gl.iterdir()) if gl.is_dir() else []
+    for path in [data_dir / f for f in files] + logs:
+        h.update(str(path.relative_to(data_dir)).encode() + b"\0")
+        if not path.is_file():
+            h.update(b"<missing>\0")
+            continue
+        with path.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+        h.update(b"\0")
+    return h.hexdigest()
+
+
+def s1_input_files(variant: Variant = REGISTERED, drop_pregame: bool = False) -> list[str]:
+    from .skill_luck import STATCAST_FILE
+
+    files = [variant.sentiment_file, RELEVANCE_FILE, TEXTS_FILE, PLAYERS_FILE, PLAYER_TEAMS_FILE]
+    if variant.explicit_only:
+        files.append(REDDIT_ATTRIBUTION_FILE)
+    if variant.value == "xwraa":
+        files.append(STATCAST_FILE)
+    if drop_pregame:
+        files.append(SCHEDULE_FILE)
+    return files
+
+
+def read_meta(path: Path) -> pd.Series:
+    return pd.read_csv(path, header=None, index_col=0, dtype=str, keep_default_na=False)[1]
+
+
+def require_meta(run_dir: Path, name: str, expected: dict, what: str) -> None:
+    """Refuse a run directory whose metadata does not match `expected` (compared as text)."""
+    path = Path(run_dir) / name
+    if not path.exists():
+        raise SystemExit(
+            f"{path} missing: cannot verify that {run_dir} is the registered {what} run; "
+            f"re-run {what} with this version, which writes it"
+        )
+    meta = read_meta(path)
+    bad = [
+        f"{k}={meta.get(k, '<missing>')} (need {v})"
+        for k, v in expected.items()
+        if meta.get(k) != str(v)
+    ]
+    if bad:
+        raise SystemExit(f"{run_dir} is not the registered {what} run: " + ", ".join(bad))
 
 
 def build(
@@ -312,6 +463,12 @@ def build(
     """(day panel, week panel, EB hyperparameters and median pre-game exposure per group)."""
     if variant.value not in VALUES:
         raise ValueError(f"value must be one of {VALUES}, got {variant.value!r}")
+    if variant.min_mentions < 1:
+        raise ValueError(f"min_mentions must be >= 1, got {variant.min_mentions}")
+    if not 0 <= cutoff_hour <= 23:
+        raise ValueError(f"cutoff_hour must be 0..23, got {cutoff_hour}")
+    if n_lags < 0:
+        raise ValueError(f"n_lags must be >= 0, got {n_lags}")
     inp = load_inputs(data_dir, variant.sentiment_file, variant.explicit_only)
     games = dp.game_values(dp.read_game_logs(data_dir / "raw" / "mlb" / "gamelogs" / str(season)))
     if variant.value == "xwraa":
@@ -358,8 +515,8 @@ def run(
     data_dir: Path,
     season: int = EXPLORATORY_SEASON,
     prereg: Path | None = None,
-    n_lags: int = 7,
-    cutoff_hour: int = 5,
+    n_lags: int = REGISTERED_LAGS,
+    cutoff_hour: int = REGISTERED_CUTOFF_HOUR,
     n_boot: int = REGISTERED_DRAWS,
     seed: int = 0,
     out_dir: Path | None = None,
@@ -371,7 +528,7 @@ def run(
     out_dir = out_dir or data_dir / "runs" / f"{dt.datetime.now(dt.UTC).date()}-react"
     out_dir.mkdir(parents=True, exist_ok=True)
     rows, coef_tables = [], []
-    gate: dict[str, bool] = {}
+    gate: dict[str, str] = {}
 
     def add(aid: str, label: str, est: float, se: float, n_obs: int, extra: dict | None = None):
         z = est / se if se > 0 else float("nan")
@@ -399,8 +556,7 @@ def run(
             coef_tables.append(lead.table().assign(analysis=f"R6-{grp}"))
             f1 = lead.names.index("vz_f1")
             est, se, b0_est = float(lead.coef[f1]), float(lead.se[f1]), float(res.coef[b0])
-            fails = alignment_fails(est, se, b0_est)
-            gate[grp] = fails
+            gate[grp] = alignment_gate(est, se, b0_est)
             add(
                 "R6",
                 f"{grp} lead b_-1",
@@ -410,7 +566,7 @@ def run(
                 {
                     "b_0": b0_est,
                     "lead_share": est / b0_est if b0_est else np.nan,
-                    "gate_fail": fails,
+                    "gate": gate[grp],
                 },
             )
         add(aid, f"{grp} b_0", float(res.coef[b0]), float(res.se[b0]), res.n_obs)
@@ -439,13 +595,8 @@ def run(
             res = fit_overreaction(sub, n_lags, control)
             coef_tables.append(res.table().assign(analysis=f"{aid}-{grp}"))
             oi, b_u, b_s = oi_from(res, n_lags, scale)
-            boot = block_bootstrap_oi(sub, n_lags, scale, n_boot, seed, control) if n_boot else None
-            se = float(np.nanstd(boot, ddof=1)) if boot is not None else float("nan")
-            lo, hi = (
-                np.nanquantile(boot, [0.025, 0.975])
-                if boot is not None
-                else (float("nan"), float("nan"))
-            )
+            boot = block_bootstrap_oi(sub, n_lags, scale, n_boot, seed, control) if n_boot else []
+            se, lo, hi, dropped = boot_summary(boot)
             # The null of interest is OI = 0 (rational), tested through B_s and its CR1 SE
             # rather than through the bootstrap SE of a ratio.
             _, bs_se = _sum_stat(res, [f"s_l{lag}" for lag in range(n_lags + 1)])
@@ -458,6 +609,7 @@ def run(
                 {
                     "oi_lo95": lo,
                     "oi_hi95": hi,
+                    "boot_dropped": dropped,
                     "B_u": b_u,
                     "B_s": b_s,
                     "B_s_se": bs_se,
@@ -474,11 +626,14 @@ def run(
     res_df.loc[res_df["analysis"] == "R6", "family"] = "R6"
     res_df["q_bh"] = np.nan
     res_df["p_holm"] = np.nan
+    res_df["tests_dropped"] = 0
     tested = res_df[res_df["family"] != "R6"]
     for idx in tested.groupby("family").groups.values():
         p = res_df.loc[idx, "p_test"].to_numpy(float)
-        res_df.loc[idx, "q_bh"] = benjamini_hochberg(p)
-        res_df.loc[idx, "p_holm"] = holm(p)
+        q, h, dropped = correct(p)
+        res_df.loc[idx, "q_bh"], res_df.loc[idx, "p_holm"] = q, h
+        res_df.loc[idx, "tests_dropped"] = dropped
+    res_df = mark_alignment(res_df, gate)
     res_df.to_csv(out_dir / "s1_results.csv", index=False)
     pd.concat(coef_tables).to_csv(out_dir / "s1_coefficients.csv", index=False)
     hyper_rows = [
@@ -496,13 +651,16 @@ def run(
         "value": variant.value,
         "min_mentions": variant.min_mentions,
         "lead_placebo": variant.lead_placebo,
-        "alignment": ("fail" if any(gate.values()) else "pass") if gate else "not run",
+        "alignment": season_alignment(gate),
+        "alignment_passed": alignment_passed(season_alignment(gate)),
         "n_boot": n_boot,
         "seed": seed,
         "day_rows": len(panel),
         "week_rows": len(wk),
         "units": int(panel["unit"].nunique()),
         "players": int(panel["player_id"].nunique()),
+        "data_dir": str(Path(data_dir).resolve()),
+        "inputs_sha256": input_digest(data_dir, season, s1_input_files(variant, drop_pregame)),
     }
-    pd.Series(meta).to_csv(out_dir / "s1_meta.csv", header=False)
+    pd.Series(meta).to_csv(out_dir / S1_META_FILE, header=False)
     return res_df

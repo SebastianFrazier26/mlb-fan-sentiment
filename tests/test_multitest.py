@@ -1,6 +1,6 @@
 import numpy as np
 
-from fansent.multitest import benjamini_hochberg, holm
+from fansent.multitest import benjamini_hochberg, correct, holm, n_dropped
 
 
 def test_bh_hand_computed():
@@ -22,3 +22,13 @@ def test_caps_at_one_and_empty():
 def test_holm_never_below_bh():
     p = np.random.default_rng(0).uniform(size=30) ** 2
     assert (holm(p) >= benjamini_hochberg(p) - 1e-12).all()
+
+
+def test_nan_p_left_out_of_family():
+    p = [0.001, 0.02, np.nan, 0.3]
+    q, h, dropped = correct(p)
+    np.testing.assert_allclose(q, [0.003, 0.03, np.nan, 0.3])
+    np.testing.assert_allclose(h, [0.003, 0.04, np.nan, 0.3])
+    assert dropped == 1
+    assert np.isnan(benjamini_hochberg([np.nan, np.nan])).all()
+    assert n_dropped([0.1, np.inf, np.nan]) == 2

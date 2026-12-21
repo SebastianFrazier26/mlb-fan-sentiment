@@ -255,7 +255,7 @@ def run(
     from pathlib import Path
 
     from . import reaction, skill_luck
-    from .multitest import benjamini_hochberg, holm
+    from .multitest import correct
 
     reaction.require_open_season(season, prereg)
     data_dir = Path(data_dir)
@@ -283,6 +283,7 @@ def run(
         est = fn(panel)
         boot = bootstrap_by_fanbase(panel, fn, n_boot, seed + 1)
         se = robust_se(boot).reindex(est.index)
+        dropped = boot.reindex(columns=est.index).isna().sum()
         ok = est.notna() & se.notna() & (se > 0)
         post = normal_normal_gibbs(est[ok].to_numpy(), se[ok].to_numpy(), seed=seed)
         th = post["theta"].reshape(-1, int(ok.sum()))
@@ -309,6 +310,7 @@ def run(
                     "fanbase": est[ok].index,
                     "estimate": est[ok].to_numpy(),
                     "se_boot": se[ok].to_numpy(),
+                    "boot_dropped": dropped[ok].to_numpy(),
                     "theta_mean": th.mean(axis=0),
                     "theta_lo95": lo,
                     "theta_hi95": hi,
@@ -324,8 +326,7 @@ def run(
     rel = split_half_reliability(ment[ment["fanbase"] != reaction.LEAGUE_FANBASE], seed)
     res = pd.DataFrame(tests)
     res["family"] = "F3"
-    res["q_bh"] = benjamini_hochberg(res["p_perm"].to_numpy())
-    res["p_holm"] = holm(res["p_perm"].to_numpy())
+    res["q_bh"], res["p_holm"], res["tests_dropped"] = correct(res["p_perm"].to_numpy())
     common = sorted(set(theta["dL"].columns) & set(theta["OI"].columns))
     c = score_draws({k: theta[k][common].to_numpy() for k in SCORE_WEIGHTS})
     ranks = rank_summary(c, common, higher_better=True).assign(index="knows_ball")

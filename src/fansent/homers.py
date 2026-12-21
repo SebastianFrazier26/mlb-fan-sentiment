@@ -117,15 +117,37 @@ def p_two_sided(est: float, se: float) -> float:
     return float(2 * norm.sf(abs(est / se))) if se > 0 else float("nan")
 
 
+def check_runs(s1_dir, s2_dir, season: int, data_dir) -> None:
+    """A14 / A15 combine this season's S4 with earlier S1 and S2 runs: both must be the
+    registered runs of the same season, on the same input files as this run."""
+    from . import reaction, skill_luck
+
+    s1 = reaction.registered_s1_meta(season) | {
+        "inputs_sha256": reaction.input_digest(data_dir, season, reaction.s1_input_files())
+    }
+    reaction.require_meta(s1_dir, reaction.S1_META_FILE, s1, "react (S1)")
+    s2_files = skill_luck.s2_input_files(skill_luck.SENTIMENT_FILE, False)
+    s2 = skill_luck.registered_s2_meta(season) | {
+        "inputs_sha256": reaction.input_digest(data_dir, season, s2_files)
+    }
+    reaction.require_meta(s2_dir, skill_luck.S2_META_FILE, s2, "skill-luck (S2)")
+
+
 def run(data_dir, season: int, prereg, s1_dir, s2_dir, out_dir, n_boot: int = 999, seed=0):
     """A12-A15. A14 reads the S1 run (s1_results.csv, primary OI rows); A15 reads the S2 run
     (team dL) and fits r/baseball dL here with the same bootstrap."""
     from pathlib import Path
 
     from . import reaction, skill_luck
-    from .multitest import benjamini_hochberg, holm
+    from .multitest import correct
 
     reaction.require_open_season(season, prereg)
+    if n_boot != reaction.REGISTERED_DRAWS:
+        raise SystemExit(
+            f"homers: A15 combines its r/baseball bootstrap with the registered S2 run, so it "
+            f"uses {reaction.REGISTERED_DRAWS} draws too (got {n_boot})"
+        )
+    check_runs(s1_dir, s2_dir, season, data_dir)
     data_dir, out_dir = Path(data_dir), Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     _, wk, _, _ = reaction.build(data_dir, season, 7, 5)
@@ -148,12 +170,8 @@ def run(data_dir, season: int, prereg, s1_dir, s2_dir, out_dir, n_boot: int = 99
         f, bn = lg[lg["group"] == group], bench[bench["group"] == group]
         fit = skill_luck.fit_s2(f, bn, group)
         boot = skill_luck.bootstrap_dl(f, bn, group, n_boot, seed)
-        est, se = diff(
-            s2.loc[group, "dL"],
-            s2.loc[group, "se_boot"],
-            fit.dL,
-            float(np.nanstd(boot["dL"], ddof=1)),
-        )
+        se_lg, _, _, dropped = reaction.boot_summary(boot["dL"])
+        est, se = diff(s2.loc[group, "dL"], s2.loc[group, "se_boot"], fit.dL, se_lg)
         rows.append(
             {
                 "analysis": "A15",
@@ -162,12 +180,13 @@ def run(data_dir, season: int, prereg, s1_dir, s2_dir, out_dir, n_boot: int = 99
                 "se": se,
                 "n": fit.n_fan,
                 "dL_baseball": fit.dL,
+                "boot_dropped": dropped,
+                "boot_dropped_s2": s2.loc[group].get("boot_dropped", np.nan),
             }
         )
     res = pd.DataFrame(rows)
     res["p"] = [p_two_sided(e, s) for e, s in zip(res["estimate"], res["se"], strict=True)]
     res["family"] = "F4"
-    res["q_bh"] = benjamini_hochberg(res["p"].to_numpy())
-    res["p_holm"] = holm(res["p"].to_numpy())
+    res["q_bh"], res["p_holm"], res["tests_dropped"] = correct(res["p"].to_numpy())
     res.to_csv(out_dir / "s4_results.csv", index=False)
     return res

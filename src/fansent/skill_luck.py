@@ -34,7 +34,8 @@ import numpy as np
 import pandas as pd
 
 from . import daypanel as dp
-from .reaction import LEAGUE_FANBASE, within_wls
+from .reaction import LEAGUE_FANBASE, Variant, input_digest, s1_input_files, within_wls
+from .util import SENTIMENT_FILE
 
 STATCAST_FILE = "statcast_pa.csv"
 SKILL = {
@@ -47,6 +48,29 @@ LUCK = {
 }
 MIN_EXPOSURE = {"hitting": 10, "pitching": 12}
 MIN_ROS = 50
+REGISTERED_MIN_MENTIONS = 3
+S2_META_FILE = "s2_meta.csv"
+
+
+def s2_input_files(sentiment_file: str, explicit_only: bool) -> list[str]:
+    return [
+        *s1_input_files(Variant(explicit_only=explicit_only, sentiment_file=sentiment_file)),
+        STATCAST_FILE,
+    ]
+
+
+def registered_s2_meta(season: int) -> dict:
+    """s2_meta.csv fields a run must carry to count as the registered S2 run of `season`."""
+    from .reaction import REGISTERED_DRAWS
+
+    return {
+        "season": season,
+        "cutoff_hour": 5,
+        "explicit_only": False,
+        "sentiment_file": SENTIMENT_FILE,
+        "min_mentions": REGISTERED_MIN_MENTIONS,
+        "n_boot": REGISTERED_DRAWS,
+    }
 
 
 def week_of(d: pd.Series) -> pd.Series:
@@ -294,12 +318,56 @@ def split_half_reliability(games: pd.DataFrame, sc_daily: pd.DataFrame | None) -
     return pd.DataFrame(rows)
 
 
-def build(data_dir: Path, season: int, cutoff_hour: int = 5):
+def boot_p(draws) -> float:
+    """Two-sided bootstrap p of dL = 0 over the finite draws (a NaN draw is neither <= 0 nor
+    >= 0, so counting it in the denominator would shrink p)."""
+    d = np.asarray(draws, dtype=float)
+    d = d[np.isfinite(d)]
+    if d.size == 0:
+        return float("nan")
+    return float(min(1.0, 2 * min((d <= 0).mean(), (d >= 0).mean()) + 1 / (d.size + 1)))
+
+
+def write_meta(
+    out_dir: Path,
+    data_dir: Path,
+    season: int,
+    *,
+    cutoff_hour: int,
+    explicit_only: bool,
+    sentiment_file: str,
+    min_mentions: int,
+    n_boot: int,
+    seed: int,
+) -> None:
+    meta = {
+        "season": season,
+        "cutoff_hour": cutoff_hour,
+        "explicit_only": explicit_only,
+        "sentiment_file": sentiment_file,
+        "min_mentions": min_mentions,
+        "n_boot": n_boot,
+        "seed": seed,
+        "data_dir": str(Path(data_dir).resolve()),
+        "inputs_sha256": input_digest(
+            data_dir, season, s2_input_files(sentiment_file, explicit_only)
+        ),
+    }
+    pd.Series(meta).to_csv(out_dir / S2_META_FILE, header=False)
+
+
+def build(
+    data_dir: Path,
+    season: int,
+    cutoff_hour: int = 5,
+    explicit_only: bool = False,
+    sentiment_file: str = SENTIMENT_FILE,
+):
     """(fan-week panel with components, benchmark panel, component table, games)."""
     from .panel import load_fanbase_teams, load_team_subreddits
     from .reaction import load_inputs
 
-    inp = load_inputs(data_dir)
+    inp = load_inputs(data_dir, sentiment_file, explicit_only)
     games = dp.read_game_logs(data_dir / "raw" / "mlb" / "gamelogs" / str(season))
     group = dp.player_group(inp["players"])
     games = games[games["group"] == games["player_id"].map(group)].reset_index(drop=True)
@@ -337,17 +405,22 @@ def run(
     n_boot: int = 999,
     seed: int = 0,
     out_dir: Path | None = None,
-    min_mentions: int = 3,
+    min_mentions: int = REGISTERED_MIN_MENTIONS,
+    cutoff_hour: int = 5,
+    explicit_only: bool = False,
+    sentiment_file: str = SENTIMENT_FILE,
 ) -> pd.DataFrame:
     import datetime as dt
 
-    from .multitest import benjamini_hochberg, holm
-    from .reaction import require_open_season
+    from .multitest import correct
+    from .reaction import boot_summary, require_open_season
 
     require_open_season(season, prereg)
     out_dir = out_dir or data_dir / "runs" / f"{dt.datetime.now(dt.UTC).date()}-skill-luck"
     out_dir.mkdir(parents=True, exist_ok=True)
-    fan, bench, games, sc_daily = build(data_dir, season)
+    fan, bench, games, sc_daily = build(
+        data_dir, season, cutoff_hour, explicit_only, sentiment_file
+    )
     fan = fan[fan["n_mentions"] >= min_mentions]
     team = fan[fan["fanbase"] != LEAGUE_FANBASE]
     results, comps, fanbase_draws = [], [], []
@@ -355,9 +428,7 @@ def run(
         f, bn = team[team["group"] == group], bench[bench["group"] == group]
         fit = fit_s2(f, bn, group)
         boot = bootstrap_dl(f, bn, group, n_boot, seed, by_fanbase=True)
-        d = boot["dL"].to_numpy()
-        p = float(min(1.0, 2 * min((d <= 0).mean(), (d >= 0).mean()) + 1 / (n_boot + 1)))
-        lo, hi = np.nanquantile(d, [0.025, 0.975])
+        se, lo, hi, dropped = boot_summary(boot["dL"])
         results.append(
             {
                 "analysis": aid,
@@ -365,10 +436,11 @@ def run(
                 "dL": fit.dL,
                 "L_fan": luck_share(fit.b, group),
                 "L_bench": luck_share(fit.w, group),
-                "se_boot": float(np.nanstd(d, ddof=1)),
+                "se_boot": se,
                 "lo95": lo,
                 "hi95": hi,
-                "p_boot": p,
+                "boot_dropped": dropped,
+                "p_boot": boot_p(boot["dL"]),
                 "n_fan_weeks": fit.n_fan,
                 "n_bench_weeks": fit.n_bench,
             }
@@ -389,16 +461,26 @@ def run(
         fanbase_draws.append(boot.assign(group=group))
     res = pd.DataFrame(results)
     res["family"] = "F2"
-    res["q_bh"] = benjamini_hochberg(res["p_boot"].to_numpy())
-    res["p_holm"] = holm(res["p_boot"].to_numpy())
+    res["q_bh"], res["p_holm"], res["tests_dropped"] = correct(res["p_boot"].to_numpy())
     comp = pd.DataFrame(comps)
     from scipy.stats import norm
 
     comp["p_b"] = 2 * norm.sf(np.abs(comp["b"] / comp["b_se"]))
     comp["family"] = "F2c"
-    comp["q_bh_b"] = benjamini_hochberg(comp["p_b"].to_numpy())
+    comp["q_bh_b"], _, comp["tests_dropped"] = correct(comp["p_b"].to_numpy())
     res.to_csv(out_dir / "s2_results.csv", index=False)
     comp.to_csv(out_dir / "s2_components.csv", index=False)
     pd.concat(fanbase_draws).to_csv(out_dir / "s2_boot_draws.csv", index=False)
     split_half_reliability(games, sc_daily).to_csv(out_dir / "s2_reliability.csv", index=False)
+    write_meta(
+        out_dir,
+        data_dir,
+        season,
+        cutoff_hour=cutoff_hour,
+        explicit_only=explicit_only,
+        sentiment_file=sentiment_file,
+        min_mentions=min_mentions,
+        n_boot=n_boot,
+        seed=seed,
+    )
     return res

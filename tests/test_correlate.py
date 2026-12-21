@@ -39,6 +39,14 @@ def test_q_values_computed_within_family_only():
     assert oaa["q_bh"].iloc[0] == 0.03 and oaa["p_holm"].iloc[0] == 0.03
 
 
+def test_nan_p_dropped_from_family_and_counted():
+    rows = [("OPS", "a", 0.001), ("ERA", "a", 0.02), ("AVG", "b", np.nan), ("OAA", "a", 0.03)]
+    out = correct(_fb(rows)).set_index("metric")
+    np.testing.assert_allclose(out.loc[["OPS", "ERA"], "q_bh"], [0.002, 0.02])
+    assert np.isnan(out.loc["AVG", "q_bh"])
+    assert out.loc["OPS", "tests_dropped"] == 1 and out.loc["OAA", "tests_dropped"] == 0
+
+
 def test_exploratory_excluded_from_correction():
     rows = [("OPS", "a", 0.01), ("CS_PCT", "a", 0.001), ("CS_PCT", "b", 0.002)]
     out = correct(_fb(rows))

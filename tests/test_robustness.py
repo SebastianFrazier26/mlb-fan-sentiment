@@ -133,6 +133,9 @@ def test_registered_run_has_no_r6_rows(season, tmp_path):
     assert res.loc[("A1", "hitting b_0"), "z"] > 3
     meta = pd.read_csv(tmp_path / "s1_meta.csv", header=None, index_col=0)[1]
     assert meta["value"] == "wraa" and meta["lead_placebo"] == "False"
+    digest = reaction.input_digest(season, 2026, reaction.s1_input_files())
+    assert meta["inputs_sha256"] == digest
+    assert meta["data_dir"] == str(season.resolve())
 
 
 def test_lead_placebo_null_when_aligned_and_fires_when_shifted(season, tmp_path):
@@ -157,32 +160,75 @@ def _alignment(out):
 
 def test_alignment_gate_passes_aligned_and_fails_shifted(season, tmp_path):
     ok = _react(season, tmp_path / "ok", lead_placebo=True)
-    assert not ok.loc[("R6", "hitting lead b_-1"), "gate_fail"]
+    assert ok.loc[("R6", "hitting lead b_-1"), "gate"] == "pass"
     assert _alignment(tmp_path / "ok") == "pass"
-    _react(season, tmp_path / "base")
+    f1 = ok[ok["family"].isin(["F1", "F1s"])]
+    assert (f1["alignment"] == "pass").all() and f1["alignment_passed"].all()
+    base = _react(season, tmp_path / "base")
     assert _alignment(tmp_path / "base") == "not run"
+    assert (base["alignment"] == "not run").all() and not base["alignment_passed"].any()
 
     shifted = _season(tmp_path / "shifted", comment_offset_days=1)
     bad = _react(shifted, tmp_path / "bad", lead_placebo=True)
     row = bad.loc[("R6", "hitting lead b_-1")]
-    assert row["gate_fail"] and abs(row["lead_share"]) > reaction.GATE_RATIO
+    assert row["gate"] == "fail" and abs(row["lead_share"]) > reaction.GATE_RATIO
     assert _alignment(tmp_path / "bad") == "fail"
+    assert bad.loc[("A1", "hitting b_0"), "alignment"] == "fail"
+    assert not bad.loc[("A4", "team subs hitting OI"), "alignment_passed"]
 
 
 @pytest.mark.parametrize(
-    ("lead", "se", "b0", "fails"),
+    ("lead", "se", "b0", "result"),
     [
-        (0.010, 0.002, 0.05, True),  # z 5, 20% of b_0
-        (0.004, 0.001, 0.05, False),  # z 4 but only 8%: precise and small passes
-        (0.010, 0.006, 0.05, False),  # 20% but z 1.67: not significant
-        (-0.010, 0.002, 0.05, True),  # a large negative lead is misalignment too
-        (0.010, 0.0052, 0.05, False),  # z 1.92, p 0.054
-        (0.010, 0.0, 0.05, False),
-        (0.010, float("nan"), 0.05, False),
+        (0.010, 0.002, 0.05, "fail"),  # z 5, 20% of b_0
+        (0.004, 0.001, 0.05, "pass"),  # z 4 but only 8%: precise and small passes
+        (0.010, 0.006, 0.05, "pass"),  # 20% but z 1.67: not significant
+        (-0.010, 0.002, 0.05, "fail"),  # a large negative lead is misalignment too
+        (0.010, 0.0052, 0.05, "pass"),  # z 1.92, p 0.054
+        (0.010, 0.002, 0.0, "fail"),  # b_0 = 0: any significant lead fails
+        (0.001, 0.002, 0.0, "pass"),  # b_0 = 0, lead not significant
+        (0.010, 0.0, 0.05, "undefined"),
+        (0.010, float("nan"), 0.05, "undefined"),
+        (float("nan"), 0.002, 0.05, "undefined"),
+        (0.010, 0.002, float("nan"), "undefined"),
     ],
 )
-def test_alignment_fails_rule(lead, se, b0, fails):
-    assert reaction.alignment_fails(lead, se, b0) is fails
+def test_alignment_gate_rule(lead, se, b0, result):
+    assert reaction.alignment_gate(lead, se, b0) == result
+
+
+@pytest.mark.parametrize(
+    ("gate", "season"),
+    [
+        ({"hitting": "pass", "pitching": "fail"}, "fail"),
+        ({"hitting": "undefined", "pitching": "pass"}, "undefined"),
+        ({"hitting": "pass", "pitching": "pass"}, "pass"),
+        ({}, "not run"),
+    ],
+)
+def test_every_s1_row_carries_the_season_gate(gate, season):
+    res = pd.DataFrame(
+        {
+            "analysis": ["A1", "A2", "A4", "A5u"],
+            "label": ["hitting b_0", "pitching b_0", "team subs hitting OI", "x pitching OI"],
+            "family": ["F1", "F1", "F1", "F1s"],
+        }
+    )
+    out = reaction.mark_alignment(res, gate)
+    assert (out["alignment"] == season).all()
+    assert (out["alignment_passed"] == (season == "pass")).all()
+    expected = [gate.get(g, "not run") for g in ("hitting", "pitching", "hitting", "pitching")]
+    assert list(out["group_gate"]) == expected
+
+
+def test_season_alignment_and_undefined_not_passed():
+    assert reaction.season_alignment({}) == "not run"
+    assert reaction.season_alignment({"h": "pass", "p": "pass"}) == "pass"
+    assert reaction.season_alignment({"h": "undefined", "p": "pass"}) == "undefined"
+    assert reaction.season_alignment({"h": "undefined", "p": "fail"}) == "fail"
+    assert reaction.alignment_passed("pass")
+    for result in ("fail", "undefined", "not run"):
+        assert not reaction.alignment_passed(result)
 
 
 def test_explicit_only_drops_reply_inherited(season):
@@ -193,16 +239,51 @@ def test_explicit_only_drops_reply_inherited(season):
     assert len(explicit) == n_explicit < len(all_m)
 
 
+def test_duplicate_relevance_keys_fail_loudly(tmp_path):
+    data = _season(tmp_path / "d", n_hit=2, n_pitch=1)
+    s = pd.read_csv(data / "sentiment.csv", dtype={"player_id": str})
+    rel = s[["text_id", "player_id"]].assign(kept=1)
+    rel.to_csv(data / "relevance.csv", index=False)
+    n = len(reaction.load_inputs(data)["mentions"])
+    rel.iloc[:3].assign(kept=0).to_csv(data / "relevance.csv", index=False)
+    assert len(reaction.load_inputs(data)["mentions"]) == n - 3
+    pd.concat([rel, rel.iloc[:2]]).to_csv(data / "relevance.csv", index=False)
+    with pytest.raises(SystemExit, match="2 duplicated"):
+        reaction.load_inputs(data)
+
+
+def test_duplicate_sentiment_keys_fail_loudly(tmp_path):
+    data = _season(tmp_path / "d", n_hit=2, n_pitch=1)
+    n = len(reaction.load_inputs(data)["mentions"])
+    s = pd.read_csv(data / "sentiment.csv", dtype={"player_id": str})
+    pd.concat([s, s.iloc[:4]]).to_csv(data / "sentiment_dup.csv", index=False)
+    with pytest.raises(SystemExit, match="sentiment_dup.csv: 4 duplicated"):
+        reaction.load_inputs(data, "sentiment_dup.csv")
+    assert len(reaction.load_inputs(data)["mentions"]) == n
+
+
 def test_sentiment_file_swaps_scorer(season, tmp_path):
     res = _react(season, tmp_path, sentiment_file="sentiment_flipped.csv")
     assert res.loc[("A1", "hitting b_0"), "z"] < -3
 
 
-def test_min_mentions_thins_the_panel(season, tmp_path):
-    base = _react(season, tmp_path / "a")
-    thin = _react(season, tmp_path / "b", min_mentions=3)
-    key = ("A1", "hitting b_0")
-    assert thin.loc[key, "n_obs"] < base.loc[key, "n_obs"]
+def test_min_mentions_drops_exactly_the_thin_fan_days(season, tmp_path):
+    keys = ["fanbase", "player_id", "fan_day"]
+    base, *_ = reaction.build(season, 2026, 7, 5)
+    thin, *_ = reaction.build(season, 2026, 7, 5, variant=reaction.Variant(min_mentions=3))
+    assert 0 < len(thin) < len(base) and thin["n_mentions"].min() >= 3
+    expected = base[base["n_mentions"] >= 3].sort_values(keys).reset_index(drop=True)
+    pd.testing.assert_frame_equal(thin.sort_values(keys).reset_index(drop=True), expected)
+
+    res = _react(season, tmp_path, min_mentions=3)
+    sub = expected[(expected["fanbase"] != reaction.LEAGUE_FANBASE)]
+    sub = sub[sub["group"] == "hitting"]
+    fit = reaction.fit_daily_dl(sub, 7)
+    row = res.loc[("A1", "hitting b_0")]
+    assert row["n_obs"] == len(sub)
+    assert row["estimate"] == pytest.approx(fit.coef[fit.names.index("vz_l0")], rel=1e-12)
+    meta = pd.read_csv(tmp_path / "s1_meta.csv", header=None, index_col=0)[1]
+    assert meta["min_mentions"] == "3" and int(meta["day_rows"]) == len(thin)
 
 
 def test_xwraa_value_runs(season, tmp_path):
@@ -306,5 +387,28 @@ def test_accuracy_run_end_to_end(season, tmp_path):
     assert list(res["label"].str.split().str[0]) == ["hitting", "pitching"]
     assert (res["n_units"] > 10).all() and (res["family"] == "F7").all()
     assert res["r_s1_y1"].iloc[0] > 0
+    assert (res["r_partial_boot_dropped"] == 0).all() and (res["tests_dropped"] == 0).all()
     with pytest.raises(SystemExit):
         accuracy.run(season, 2025, n_boot=0, out_dir=tmp_path)
+
+
+def test_boot_summary_counts_dropped_draws():
+    se, lo, hi, dropped = reaction.boot_summary([1.0, 2.0, np.nan, 3.0, np.inf])
+    assert dropped == 2 and se == pytest.approx(1.0)
+    assert lo == pytest.approx(1.05) and hi == pytest.approx(2.95)
+    assert np.isnan(reaction.boot_summary([])[0]) and reaction.boot_summary([])[3] == 0
+
+
+def test_oi_rows_report_dropped_draws(season, tmp_path):
+    res = _react(season, tmp_path)
+    oi = res[res.index.get_level_values(1).str.endswith("OI")]
+    assert (oi["boot_dropped"] == 0).all()
+
+
+def test_skill_luck_boot_p_ignores_nan_draws():
+    from fansent import skill_luck
+
+    d = np.array([0.5] * 18 + [-0.5] * 2)
+    with_nan = np.concatenate([d, [np.nan] * 20])
+    assert skill_luck.boot_p(with_nan) == pytest.approx(skill_luck.boot_p(d))
+    assert skill_luck.boot_p(d) == pytest.approx(2 * 2 / 20 + 1 / 21)

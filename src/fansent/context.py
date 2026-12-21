@@ -106,7 +106,7 @@ def fit_context(p: pd.DataFrame, n_lags: int):
 def run(data_dir, season: int, prereg, out_dir, n_lags: int = 7) -> pd.DataFrame:
     from . import daypanel as dp
     from . import reaction
-    from .multitest import benjamini_hochberg, holm
+    from .multitest import correct
 
     reaction.require_open_season(season, prereg)
     data_dir, out_dir = Path(data_dir), Path(out_dir)
@@ -145,7 +145,6 @@ def run(data_dir, season: int, prereg, out_dir, n_lags: int = 7) -> pd.DataFrame
             )
     res = pd.DataFrame(rows)
     res["family"] = "F5"
-    res["q_bh"] = benjamini_hochberg(res["p"].to_numpy())
-    res["p_holm"] = holm(res["p"].to_numpy())
+    res["q_bh"], res["p_holm"], res["tests_dropped"] = correct(res["p"].to_numpy())
     res.to_csv(out_dir / "s5_results.csv", index=False)
     return res

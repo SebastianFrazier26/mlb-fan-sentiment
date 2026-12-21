@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 from .inference import InferenceConfig, MetricResult, analyze_metric
-from .multitest import benjamini_hochberg, holm
+from .multitest import correct as correct_family
 from .panel import (
     PanelConfig,
     _day,
@@ -212,10 +212,12 @@ def correct(df: pd.DataFrame, alternative: str = "two-sided") -> pd.DataFrame:
     out["exploratory"] = out["family"] == FAMILY_EXPLORATORY
     out["q_bh"] = np.nan
     out["p_holm"] = np.nan
+    out["tests_dropped"] = 0
     for idx in out[~out["exploratory"]].groupby("family").groups.values():
         p = out.loc[idx, pcol].to_numpy()
-        out.loc[idx, "q_bh"] = benjamini_hochberg(p)
-        out.loc[idx, "p_holm"] = holm(p)
+        q, h, dropped = correct_family(p)
+        out.loc[idx, "q_bh"], out.loc[idx, "p_holm"] = q, h
+        out.loc[idx, "tests_dropped"] = dropped
     return out
 
 

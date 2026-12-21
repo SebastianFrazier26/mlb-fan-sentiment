@@ -21,9 +21,15 @@ import pandas as pd
 from scipy.stats import norm
 
 from . import daypanel as dp
-from .multitest import benjamini_hochberg, holm
+from .multitest import correct
 from .panel import load_fanbase_teams, load_team_subreddits
-from .reaction import LEAGUE_FANBASE, REGISTERED_DRAWS, load_inputs, require_open_season
+from .reaction import (
+    LEAGUE_FANBASE,
+    REGISTERED_DRAWS,
+    boot_summary,
+    load_inputs,
+    require_open_season,
+)
 
 MIN_FIRST_HALF_MENTIONS = 20
 MIN_EXPOSURE = {"hitting": 100, "pitching": 80}
@@ -155,13 +161,13 @@ def run(
         if n_boot:
             boot = bootstrap(u, n_boot, seed)
             for col in ("r_partial", "r_s1_y1", "r_s1_y2"):
-                lo, hi = np.nanquantile(boot[col], [0.025, 0.975])
-                row[f"{col}_lo95"], row[f"{col}_hi95"] = float(lo), float(hi)
+                _, lo, hi, dropped = boot_summary(boot[col])
+                row[f"{col}_lo95"], row[f"{col}_hi95"] = lo, hi
+                row[f"{col}_boot_dropped"] = dropped
         rows.append(row)
     res = pd.DataFrame(rows)
     res["family"] = "F7"
-    res["q_bh"] = benjamini_hochberg(res["p_test"].to_numpy(float))
-    res["p_holm"] = holm(res["p_test"].to_numpy(float))
+    res["q_bh"], res["p_holm"], res["tests_dropped"] = correct(res["p_test"].to_numpy(float))
     out_dir = out_dir or data_dir / "runs" / f"{dt.datetime.now(dt.UTC).date()}-accuracy"
     out_dir.mkdir(parents=True, exist_ok=True)
     res.to_csv(out_dir / "s7_accuracy.csv", index=False)
