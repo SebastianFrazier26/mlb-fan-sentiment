@@ -3,7 +3,8 @@
 One Stats API request per season, cached under raw/mlb/schedule_<season>.json only once every
 game in it is over (abstractGameState Final, which includes postponed and cancelled games): a
 season still in progress is fetched fresh each time, and a cache written mid-season (by an
-earlier version) is ignored and refetched. Only games that were played (codedGameState F = final) are kept; a postponed game
+earlier version) is ignored and refetched. schedule.csv is written only from a complete
+season. Only games that were played (codedGameState F = final) are kept; a postponed game
 shows up again on its makeup date with its own gamePk.
 """
 
@@ -71,6 +72,11 @@ def fetch(season: int, data_dir: Path) -> dict:
 
 def run(season: int, data_dir: Path) -> int:
     data = fetch(season, data_dir)
+    if not complete(data):
+        raise SystemExit(
+            f"schedule {season}: not every game is final yet (or the response is empty); "
+            f"{SCHEDULE_FILE} is written only from a complete season"
+        )
     rows = parse(data)
     n = write_csv(data_dir / SCHEDULE_FILE, rows, FIELDS)
     print(f"Wrote {n} final games to {data_dir / SCHEDULE_FILE}")

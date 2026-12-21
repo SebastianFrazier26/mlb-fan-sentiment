@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from fansent import schedule
 
 
@@ -58,3 +60,14 @@ def test_partial_season_is_not_cached(tmp_path, monkeypatch):
     assert schedule.fetch(2026, tmp_path) == final
     assert json.loads(cache.read_text()) == final
     assert not schedule.complete({"dates": []})
+
+
+def test_partial_season_does_not_write_schedule_csv(tmp_path, monkeypatch):
+    partial = {"dates": [{"games": [_game(1, "2026-05-01", "x", "S", "Preview")]}]}
+    monkeypatch.setattr(schedule, "cached_get_json", lambda *a, **k: partial)
+    with pytest.raises(SystemExit, match="not every game is final"):
+        schedule.run(2026, tmp_path)
+    assert not (tmp_path / schedule.SCHEDULE_FILE).exists()
+    final = {"dates": [{"games": [_game(1, "2026-05-01", "2026-05-01T23:00:00Z")]}]}
+    monkeypatch.setattr(schedule, "cached_get_json", lambda *a, **k: final)
+    assert schedule.run(2026, tmp_path) == 1
