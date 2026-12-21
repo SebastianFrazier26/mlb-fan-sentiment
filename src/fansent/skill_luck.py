@@ -319,13 +319,15 @@ def split_half_reliability(games: pd.DataFrame, sc_daily: pd.DataFrame | None) -
 
 
 def boot_p(draws) -> float:
-    """Two-sided bootstrap p of dL = 0 over the finite draws (a NaN draw is neither <= 0 nor
-    >= 0, so counting it in the denominator would shrink p)."""
+    """Two-sided bootstrap p of dL = 0 over the n finite draws: 2 (1 + c) / (n + 1), capped at
+    1, with c the smaller of the counts at or below and at or above 0 (owner ruling
+    2026-12-21). A NaN draw is neither, so it is left out of n."""
     d = np.asarray(draws, dtype=float)
     d = d[np.isfinite(d)]
     if d.size == 0:
         return float("nan")
-    return float(min(1.0, 2 * min((d <= 0).mean(), (d >= 0).mean()) + 1 / (d.size + 1)))
+    c = min(int((d <= 0).sum()), int((d >= 0).sum()))
+    return float(min(1.0, 2 * (1 + c) / (d.size + 1)))
 
 
 def write_meta(

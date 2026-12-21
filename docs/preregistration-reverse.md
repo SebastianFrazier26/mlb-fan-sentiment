@@ -193,7 +193,10 @@ before freezing, so all three seasons use one list (O1).
 
 Notation and models are those of the design spec and the code at the pinned commit:
 within-unit weighted least squares (unit = fanbase x player, weights = mentions), standard
-errors clustered by player (CR1), player-block bootstrap for ratio statistics. Fan-day
+errors clustered by player (CR1), player-block bootstrap for ratio statistics. The S2
+tests (A6, A7) use the two-sided bootstrap p = 2 (1 + c) / (n + 1), capped at 1, where n is
+the number of usable draws and c the smaller of the counts of draws at or below zero and at
+or above zero (owner ruling 2026-12-21). Fan-day
 cutoff 05:00 local. Daily lags 0-7, weekly lags 0-3. Every test is two-sided at the level
 below. "Direction" is the sign seen in 2026; a test only counts as passed in a season if it
 rejects **with that sign**. Tests with no direction pass on rejection alone, and count as

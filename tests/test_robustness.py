@@ -407,10 +407,12 @@ def test_oi_rows_report_dropped_draws(season, tmp_path):
     assert (oi["boot_dropped"] == 0).all()
 
 
-def test_skill_luck_boot_p_ignores_nan_draws():
+def test_skill_luck_boot_p_standard_form():
     from fansent import skill_luck
 
     d = np.array([0.5] * 18 + [-0.5] * 2)
     with_nan = np.concatenate([d, [np.nan] * 20])
     assert skill_luck.boot_p(with_nan) == pytest.approx(skill_luck.boot_p(d))
-    assert skill_luck.boot_p(d) == pytest.approx(2 * 2 / 20 + 1 / 21)
+    assert skill_luck.boot_p(d) == pytest.approx(2 * (1 + 2) / 21)
+    assert skill_luck.boot_p(np.ones(199)) == pytest.approx(2 / 200)
+    assert skill_luck.boot_p(np.r_[np.ones(10), -np.ones(10)]) == 1.0
