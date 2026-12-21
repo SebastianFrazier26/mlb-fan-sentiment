@@ -194,6 +194,30 @@ def test_alignment_gate_rule(lead, se, b0, result):
     assert reaction.alignment_gate(lead, se, b0) == result
 
 
+@pytest.mark.parametrize(
+    ("gate", "season"),
+    [
+        ({"hitting": "pass", "pitching": "fail"}, "fail"),
+        ({"hitting": "undefined", "pitching": "pass"}, "undefined"),
+        ({"hitting": "pass", "pitching": "pass"}, "pass"),
+        ({}, "not run"),
+    ],
+)
+def test_every_s1_row_carries_the_season_gate(gate, season):
+    res = pd.DataFrame(
+        {
+            "analysis": ["A1", "A2", "A4", "A5u"],
+            "label": ["hitting b_0", "pitching b_0", "team subs hitting OI", "x pitching OI"],
+            "family": ["F1", "F1", "F1", "F1s"],
+        }
+    )
+    out = reaction.mark_alignment(res, gate)
+    assert (out["alignment"] == season).all()
+    assert (out["alignment_passed"] == (season == "pass")).all()
+    expected = [gate.get(g, "not run") for g in ("hitting", "pitching", "hitting", "pitching")]
+    assert list(out["group_gate"]) == expected
+
+
 def test_season_alignment_and_undefined_not_passed():
     assert reaction.season_alignment({}) == "not run"
     assert reaction.season_alignment({"h": "pass", "p": "pass"}) == "pass"

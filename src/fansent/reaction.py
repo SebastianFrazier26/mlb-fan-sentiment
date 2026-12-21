@@ -81,6 +81,19 @@ def season_alignment(gates: dict[str, str]) -> str:
     return GATE_PASS
 
 
+def mark_alignment(res: pd.DataFrame, gate: dict[str, str]) -> pd.DataFrame:
+    """Every S1 row gets the season's gate result (decision rule 4: the season fails if either
+    group fails, and then no S1 row counts) as `alignment` / `alignment_passed`; `group_gate`
+    keeps the row's own group result for the reader."""
+    season = season_alignment(gate)
+    group = res["label"].str.extract("(hitting|pitching)", expand=False)
+    return res.assign(
+        alignment=season,
+        alignment_passed=alignment_passed(season),
+        group_gate=group.map(gate).fillna(GATE_NOT_RUN),
+    )
+
+
 def alignment_passed(result: str) -> bool:
     """Whether S1 results under this gate result may count toward confirmation."""
     return result == GATE_PASS or (result == GATE_UNDEFINED and UNDEFINED_GATE_COUNTS_AS_PASS)
@@ -577,12 +590,7 @@ def run(
         q, h, dropped = correct(p)
         res_df.loc[idx, "q_bh"], res_df.loc[idx, "p_holm"] = q, h
         res_df.loc[idx, "tests_dropped"] = dropped
-    tested_rows = res_df["family"] != "R6"
-    row_group = res_df["label"].str.extract("(hitting|pitching)", expand=False)
-    res_df["alignment"] = np.where(
-        tested_rows, row_group.map(gate).fillna(GATE_NOT_RUN), res_df.get("gate", np.nan)
-    )
-    res_df["alignment_passed"] = res_df["alignment"].map(alignment_passed)
+    res_df = mark_alignment(res_df, gate)
     res_df.to_csv(out_dir / "s1_results.csv", index=False)
     pd.concat(coef_tables).to_csv(out_dir / "s1_coefficients.csv", index=False)
     hyper_rows = [
