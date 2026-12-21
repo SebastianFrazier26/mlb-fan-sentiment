@@ -183,7 +183,7 @@ requires-dist = [
     { name = "pandas", specifier = ">=2.2" },
     { name = "requests", specifier = ">=2.32" },
     { name = "scipy", specifier = ">=1.14" },
-    { name = "vadersentiment", specifier = ">=3.3" },
+    { name = "vadersentiment", specifier = "==3.3.2" },
 ]
 
 [package.metadata.requires-dev]

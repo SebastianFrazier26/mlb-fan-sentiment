@@ -2,6 +2,15 @@
 
 ## 2026-12-21
 
+- `fansent react --lead-placebo` now applies the R6 alignment gate (owner decision
+  2026-12-21): a group fails if its lead slope is significant at 0.05 and larger than 10% of
+  the same-day reaction b_0. R6 rows gain `b_0`, `lead_share`, `gate_fail`; `s1_meta.csv`
+  gains `alignment` (pass, fail, not run). 2026 passes.
+- `fansent score-vader`: writes `sentiment_vader.csv`, the relevance-kept rows of
+  `sentiment.csv` scored by plain VADER, for robustness run R3 (`react --sentiment-file`).
+  Progress output is counts and speed only. `vaderSentiment` pinned to 3.3.2.
+- `docs/preregistration-reverse.md` (still DRAFT): the gate is decision rule 4; R3 results
+  on 2026; O5 (small 2024 forums kept) and O6 closed.
 - `fansent accuracy`: "were the fans right?", a secondary test of the reverse-direction
   study (A23, owner decision 2026-12-20). First-half sentiment against second-half
   performance given first-half performance, team subs, hitters and pitchers.

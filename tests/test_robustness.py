@@ -151,6 +151,40 @@ def test_lead_placebo_null_when_aligned_and_fires_when_shifted(season, tmp_path)
     assert bad.loc[("R6", "hitting lead b_-1"), "z"] > 5
 
 
+def _alignment(out):
+    return pd.read_csv(out / "s1_meta.csv", header=None, index_col=0)[1]["alignment"]
+
+
+def test_alignment_gate_passes_aligned_and_fails_shifted(season, tmp_path):
+    ok = _react(season, tmp_path / "ok", lead_placebo=True)
+    assert not ok.loc[("R6", "hitting lead b_-1"), "gate_fail"]
+    assert _alignment(tmp_path / "ok") == "pass"
+    _react(season, tmp_path / "base")
+    assert _alignment(tmp_path / "base") == "not run"
+
+    shifted = _season(tmp_path / "shifted", comment_offset_days=1)
+    bad = _react(shifted, tmp_path / "bad", lead_placebo=True)
+    row = bad.loc[("R6", "hitting lead b_-1")]
+    assert row["gate_fail"] and abs(row["lead_share"]) > reaction.GATE_RATIO
+    assert _alignment(tmp_path / "bad") == "fail"
+
+
+@pytest.mark.parametrize(
+    ("lead", "se", "b0", "fails"),
+    [
+        (0.010, 0.002, 0.05, True),  # z 5, 20% of b_0
+        (0.004, 0.001, 0.05, False),  # z 4 but only 8%: precise and small passes
+        (0.010, 0.006, 0.05, False),  # 20% but z 1.67: not significant
+        (-0.010, 0.002, 0.05, True),  # a large negative lead is misalignment too
+        (0.010, 0.0052, 0.05, False),  # z 1.92, p 0.054
+        (0.010, 0.0, 0.05, False),
+        (0.010, float("nan"), 0.05, False),
+    ],
+)
+def test_alignment_fails_rule(lead, se, b0, fails):
+    assert reaction.alignment_fails(lead, se, b0) is fails
+
+
 def test_explicit_only_drops_reply_inherited(season):
     all_m = reaction.load_inputs(season)["mentions"]
     explicit = reaction.load_inputs(season, explicit_only=True)["mentions"]

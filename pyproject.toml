@@ -9,7 +9,7 @@ dependencies = [
     "numpy>=2.0",
     "pandas>=2.2",
     "scipy>=1.14",
-    "vaderSentiment>=3.3",
+    "vaderSentiment==3.3.2",
 ]
 
 [project.scripts]

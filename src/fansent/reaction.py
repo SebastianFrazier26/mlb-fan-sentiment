@@ -14,7 +14,8 @@ surprise, at median pre-game exposure, that the talent update does not justify.
 
 Robustness variants (design R1-R7; descriptive, no tests) are switches on `run`: R1
 `cutoff_hour`, R2 `explicit_only`, R3 `sentiment_file`, R4 `value="xwraa"`, R5
-`min_mentions`, R6 `lead_placebo`, R7 `drop_pregame`.
+`min_mentions`, R6 `lead_placebo`, R7 `drop_pregame`. R6 is also a validity gate
+(`alignment_fails`; the result is `alignment` in s1_meta.csv).
 """
 
 from __future__ import annotations
@@ -46,6 +47,19 @@ LEAGUE_FANBASE = "baseball"
 # Owner decision 2026-12-20: 999 for every bootstrap and permutation in the reverse study.
 REGISTERED_DRAWS = 999
 VALUES = ("wraa", "xwraa")
+# R6 validity gate, owner decision 2026-12-21.
+GATE_ALPHA = 0.05
+GATE_RATIO = 0.10
+
+
+def alignment_fails(lead: float, lead_se: float, b0: float) -> bool:
+    """R6 gate: a group fails fan-day alignment if its lead slope rejects at GATE_ALPHA and is
+    larger in size than GATE_RATIO of the same-day reaction b_0. Sizes are absolute, so a
+    strong negative lead fails too; an undefined test (se 0 or NaN) does not fail."""
+    if not np.isfinite(lead_se) or lead_se <= 0:
+        return False
+    p = 2 * norm.sf(abs(lead / lead_se))
+    return bool(p < GATE_ALPHA and abs(lead) > GATE_RATIO * abs(b0))
 
 
 def require_open_season(season: int, prereg: Path | None) -> None:
@@ -357,6 +371,7 @@ def run(
     out_dir = out_dir or data_dir / "runs" / f"{dt.datetime.now(dt.UTC).date()}-react"
     out_dir.mkdir(parents=True, exist_ok=True)
     rows, coef_tables = [], []
+    gate: dict[str, bool] = {}
 
     def add(aid: str, label: str, est: float, se: float, n_obs: int, extra: dict | None = None):
         z = est / se if se > 0 else float("nan")
@@ -378,12 +393,26 @@ def run(
         sub = panel[team & (panel["group"] == grp)]
         res = fit_daily_dl(sub, n_lags)
         coef_tables.append(res.table().assign(analysis=aid))
+        b0 = res.names.index("vz_l0")
         if variant.lead_placebo:
             lead = fit_daily_dl(sub, n_lags, lead=True)
             coef_tables.append(lead.table().assign(analysis=f"R6-{grp}"))
             f1 = lead.names.index("vz_f1")
-            add("R6", f"{grp} lead b_-1", float(lead.coef[f1]), float(lead.se[f1]), lead.n_obs)
-        b0 = res.names.index("vz_l0")
+            est, se, b0_est = float(lead.coef[f1]), float(lead.se[f1]), float(res.coef[b0])
+            fails = alignment_fails(est, se, b0_est)
+            gate[grp] = fails
+            add(
+                "R6",
+                f"{grp} lead b_-1",
+                est,
+                se,
+                lead.n_obs,
+                {
+                    "b_0": b0_est,
+                    "lead_share": est / b0_est if b0_est else np.nan,
+                    "gate_fail": fails,
+                },
+            )
         add(aid, f"{grp} b_0", float(res.coef[b0]), float(res.se[b0]), res.n_obs)
         add(
             aid,
@@ -467,6 +496,7 @@ def run(
         "value": variant.value,
         "min_mentions": variant.min_mentions,
         "lead_placebo": variant.lead_placebo,
+        "alignment": ("fail" if any(gate.values()) else "pass") if gate else "not run",
         "n_boot": n_boot,
         "seed": seed,
         "day_rows": len(panel),

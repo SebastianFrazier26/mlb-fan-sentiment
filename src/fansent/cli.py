@@ -68,6 +68,13 @@ def main(argv: list[str] | None = None) -> None:
         "--no-relevance", action="store_true", help="Score every matched row, no relevance filter"
     )
 
+    p = sub.add_parser(
+        "score-vader",
+        help="R3: write sentiment_vader.csv, the kept rows of sentiment.csv scored by plain VADER "
+        "(kept flags from relevance.csv; prints counts and speed only)",
+    )
+    p.add_argument("--out", default="sentiment_vader.csv", help="Output file name in the data dir")
+
     def add_task(p):
         p.add_argument(
             "--task",
@@ -469,6 +476,10 @@ def main(argv: list[str] | None = None) -> None:
             Path(args.relevance_model) if args.relevance_model else None,
             not args.no_relevance,
         )
+    elif args.command == "score-vader":
+        from . import sentiment
+
+        sentiment.vader_copy(data_dir, args.out, log=lambda m: print(m, flush=True))
     elif args.command == "clf-fetch-embeddings":
         from .classifier import embeddings
 
@@ -626,6 +637,9 @@ def main(argv: list[str] | None = None) -> None:
             ),
         )
         print(res.to_string(index=False))
+        if args.lead_placebo:
+            failed = res.loc[res["analysis"] == "R6", "gate_fail"].astype(bool).any()
+            print(f"R6 alignment gate: {'FAIL' if failed else 'pass'}")
     elif args.command == "skill-luck":
         from . import skill_luck
 

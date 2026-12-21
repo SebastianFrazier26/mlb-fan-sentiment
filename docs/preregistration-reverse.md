@@ -1,7 +1,7 @@
 # Pre-registration: how fans react to performance (reverse-direction study)
 
-Status: DRAFT (2026-12-17; owner rulings of 2026-12-20 folded in 2026-12-21). Not frozen, not
-approved. No confirmatory analysis may run.
+Status: DRAFT (2026-12-17; owner rulings of 2026-12-20 and of 2026-12-21 folded in
+2026-12-21). Not frozen, not approved. No confirmatory analysis may run.
 
 This file fixes the confirmatory tests of the reverse-direction study before any backfilled
 season's sentiment is looked at. The design it implements is
@@ -74,9 +74,15 @@ Everything below was known when this draft was written. Nothing else was.
    A23 as coded (`fansent accuracy`) and the robustness runs R2, R4, R5 and R6
    (`fansent react` switches), with results under "Robustness" below. The base S1 run was
    repeated with the new code and matched the 2026-11-23 run to every printed digit.
+   Later the same day, after the owner's second rulings: R6 re-run with the alignment gate
+   (2026 passes) and R3 run on a VADER-scored copy of 2026 (results under "Robustness").
 6. **Not seen:** any backfilled sentiment score, any summary or plot of one, any join of
    backfilled sentiment to performance. `sentiment.csv` for 2024 and 2025 exists on disk
-   (scored 2026-12-17 with the frozen models) and has only been hashed as bytes.
+   (scored 2026-12-17 with the frozen models) and has only been hashed as bytes. The same
+   holds for the VADER copies `sentiment_vader.csv` of 2024 and 2025 (written 2026-12-21 by
+   `fansent score-vader`, whose progress lines carry counts and speed only). Neither the R6
+   gate nor R3 has been run on a backfilled season: both join sentiment to performance, so
+   they run with the confirmatory analysis of each season, after the freeze.
 
 ## Data
 
@@ -107,7 +113,8 @@ Everything below was known when this draft was written. Nothing else was.
   collected files hold exactly the archive's count in every one of these subreddits, and
   the archive shows the same small size in 2023 (table in O5). So nothing was missed in
   collection; the forums were small. An undercount inside the archive itself cannot be
-  ruled out from the archive alone (O5).
+  ruled out from the archive alone. Owner decision 2026-12-21: kept as they are (was O5;
+  the archive table is under O5 in "Open points").
 
 ### Counts (2024, 2025; 2026 for reference)
 
@@ -146,6 +153,7 @@ Everything below was known when this draft was written. Nothing else was.
 | Matcher | private collector commit `3ac6087` (matching code as of `5f384a8`) |
 | Scoring code | this repo, `sentiment.py` and `classifier/` unchanged since `de21c31` |
 | Analysis code | this repo, commit **to be filled at freeze** |
+| R3 comparison scorer | `vaderSentiment` 3.3.2 (pinned in `pyproject.toml`; lexicon as shipped, no baseball overlay), compound of the comment body, applied by `fansent score-vader` to exactly the relevance-kept rows of `sentiment.csv` |
 | Bootstrap and permutation | B = 999 for every bootstrap and permutation, seed 0 (owner decision 2026-12-20; the code default since 2026-12-21; see D1) |
 
 Data manifest (bytes, newline count and sha256 of each file; `fansent qa-counts --manifest`):
@@ -157,6 +165,7 @@ Data manifest (bytes, newline count and sha256 of each file; `fansent qa-counts 
 | 2024 | `parent_texts.csv` | 80,658,725 | 835,042 | `ae807761021b78cc33ff772c95ec83063d20d8a42c63b20162bfd368b00ab08b` |
 | 2024 | `relevance.csv` | 78,900,247 | 3,170,101 | `ba24656a23898312de025ca98af0f35ad36a661541df5a2378e0c555759252cf` |
 | 2024 | `sentiment.csv` | 216,230,077 | 2,994,393 | `859f23c9fd0bfa5580dd6824183fb962595f33e691c349dedaf50ab19b78fcbb` |
+| 2024 | `sentiment_vader.csv` (R3) | 213,180,722 | 2,994,393 | `374aad4c2c173d2ca0f665234ada4f3864c9a3ec1993c13e5ba09627aca504fc` |
 | 2024 | `players.csv` | 101,696 | 1,595 | `0fe0914992af8c0381323540996600dd166480ff987c2263d5e1bed2cbd02134` |
 | 2024 | `player_teams.csv` | 873,961 | 37,998 | `216e7050fc187ebe8702e5ca5b48cf10d8fc5b54287d0842cf967e80364305db` |
 | 2024 | `teams.csv` | 806 | 31 | `c18e90c04346216180d8fe58df05685fe896a0e628e686371f5101595eeeaa51` |
@@ -168,6 +177,7 @@ Data manifest (bytes, newline count and sha256 of each file; `fansent qa-counts 
 | 2025 | `parent_texts.csv` | 92,803,561 | 945,071 | `6b518a0ffefbe7dcb514ad348d327ed9eca05eeb9b561e703c4cffaa20eb3f30` |
 | 2025 | `relevance.csv` | 94,468,328 | 3,795,577 | `be9b055c104f87fdd608addc302fac9df61305950480511d7697d4e3d977b08d` |
 | 2025 | `sentiment.csv` | 259,613,485 | 3,596,487 | `dffb386d6d80aec789b6bc65f15b69c2e8f7fdc25e9d0acd6a63547014a69cef` |
+| 2025 | `sentiment_vader.csv` (R3) | 255,905,763 | 3,596,487 | `ee529908bd160645e136990176e9a4c89dde5c982e3eee14e09a4835991ac8a7` |
 | 2025 | `players.csv` | 102,152 | 1,602 | `5680aebb34b0dbd065e02ad00e4bef30e3e070770aacbd4d8f9eb8a7b559ab36` |
 | 2025 | `player_teams.csv` | 842,451 | 36,628 | `b0616ba3169bef470157242ee395f368feab9847f00e486f31032d7f914237ff` |
 | 2025 | `teams.csv` | 798 | 31 | `4bd3579df7a84193b0c2e0e8de21edd0730976c8d00d5186c82ea3048e7965d7` |
@@ -234,7 +244,7 @@ result.
 
 The component slopes (A8) and the shrunk per-fanbase indices, ranks and tiers (A11) are run
 and reported as description, as are the robustness runs. They carry no confirmatory weight
-(R6 may become a validity gate, O6).
+except that R6 is also the alignment gate (decision rule 4).
 
 ### Robustness (S1, every season, description only)
 
@@ -247,7 +257,7 @@ All are switches on `fansent react`, built 2026-12-21 (R1 and R7 earlier):
 | R3 | VADER instead of the classifier | `--sentiment-file <VADER-scored file>` |
 | R4 | xwRAA (Statcast expected runs) instead of wRAA as the game value; player-games with no Statcast row dropped | `--value xwraa` |
 | R5 | fan-days with at least 2 or 5 mentions | `--min-mentions 2`, `--min-mentions 5` |
-| R6 | lead placebo: the next fan-day's game added to S1a; its slope must be about 0 | `--lead-placebo` |
+| R6 | lead placebo: the next fan-day's game added to S1a; its slope must be about 0. Also the alignment gate (decision rule 4) | `--lead-placebo` |
 | R7 | comments before the team's first pitch that fan-day dropped | `--drop-pregame` |
 
 2026 results (run 2026-12-21, no bootstrap; base: A1 hitting b_0 0.046 (z 36.1), A4 OI
@@ -260,11 +270,24 @@ All are switches on `fansent react`, built 2026-12-21 (R1 and R7 earlier):
 | R4 xwRAA | 0.037 (25.8) | 0.044 (29.4) | 12.8; 16.7 | 1.11 (8.3); 0.42 (2.4) | 1.04 (3.6); 0.85 (2.1) |
 | R5 min 2 mentions | 0.046 (36.0) | 0.049 (37.4) | 17.6; 22.1 | 0.89 (5.4); 0.46 (3.5) | 1.19 (2.7); 1.06 (2.6) |
 | R5 min 5 mentions | 0.046 (35.7) | 0.049 (36.9) | 17.3; 21.4 | 0.91 (5.5); 0.46 (3.3) | 1.84 (3.1); 0.81 (1.9) |
+| R3 VADER | 0.013 (17.2) | 0.030 (30.0) | 15.0; 18.1 | 0.99 (3.7); 0.87 (4.1) | 2.75 (2.5); 0.47 (0.7) |
 
-R6 lead slope, 2026: hitters -0.0013 (z -1.9), pitchers -0.0013 (z -0.9), against b_0 of
-0.046 and 0.049: under 3% of the same-day reaction, so 2026 comments sit on the right
-fan-day. R3 is built but has not been run: it needs a VADER-scored copy of each season's
-mentions, which does not exist yet (O6).
+R6 lead slope, 2026: hitters -0.0013 (z -1.9, p 0.063), pitchers -0.0013 (z -0.9, p 0.34),
+against b_0 of 0.046 and 0.049: under 3% of the same-day reaction. **2026 passes the
+alignment gate** (decision rule 4) in both groups: neither lead slope is significant, and
+neither is above 10% of b_0. Run `data/league_v2/runs/2026-12-21-react-r6-gate`. 2024, 2025
+and 2023: not run (see "What has already been seen", item 6); the gate is evaluated in each
+season's confirmatory run.
+
+R3 (run 2026-12-21, `data/league_v2/runs/2026-12-21-react-r3-vader`): plain VADER, which
+is not target-aware, gives a smaller same-day reaction (b_0 about a quarter of the
+classifier's for hitters, 0.6 for pitchers) with the same sign and z of 17 to 30, so the
+reaction finding (A1-A3) does not depend on the classifier. Team-sub overreaction (A4) also
+holds: OI 0.99 (hitters) and 0.87 (pitchers), B_s z 3.7 and 4.1. The r/baseball OI (A5) is
+not stable across scorers: hitters 2.75 (z 2.5), pitchers 0.47 (z 0.7, the classifier gave
+z 2.8). The power table already puts A5 below 0.5 for three seasons; R3 is one more reason
+to read an A5 result cautiously. Uncontrolled OI (A4u; A5u), VADER: 0.93 (4.2), 0.86 (5.1);
+2.26 (2.7), 0.56 (1.2).
 
 ## Decision rules
 
@@ -277,9 +300,16 @@ mentions, which does not exist yet (O6).
 3. **Everything is reported** whichever way it comes out, season by season. "Not confirmed"
    means "not shown", not "absent"; the power table says how likely a true effect was to
    pass.
-4. **No validity gate is registered yet.** R6 (lead placebo) is built and passed on 2026;
-   whether a failed R6 invalidates a season's S1 results, and at what threshold, is open
-   (O6).
+4. **Alignment gate (R6; owner decision 2026-12-21).** In each season, for hitters and
+   for pitchers in team subs, the lead slope b_-1 of the R6 run is compared with the same
+   group's same-day reaction b_0 from the registered S1a fit. A group fails if b_-1 rejects
+   zero at 0.05 (two-sided, CR1) **and** |b_-1| > 0.10 |b_0|. A season fails alignment if
+   either group fails. A season that fails is reported in full, with its S1 results marked
+   "failed alignment"; they do not count toward confirmation under rule 2. Code:
+   `fansent react --lead-placebo` (`reaction.alignment_fails`; `alignment` in
+   `s1_meta.csv`). Agent reading, for the owner to correct: the comparison is in absolute
+   size, so a large significant negative lead fails too; "failed alignment" applies to the
+   S1 tests (F1, F1s) that are built on the fan-day panel.
 5. **One run.** Each season is analysed once with the pinned code and inputs. A rerun is
    allowed only for a crash or a bug that makes the output wrong on its face; the reason,
    both outputs and the diff are published.
@@ -404,12 +434,13 @@ Reading:
 
 Resolved 2026-12-20: three seasons stay (was O2); B = 999 (D1); A23 added as a secondary
 test (was O3); the S3 ranking stays, with "no difference" stated as the expectation (was O4).
+Resolved 2026-12-21: O5 and O6 (below, kept for the record).
 
 - **O1. 2023 is not collected yet.** Restarted 2026-12-21 (about two days). Then: a 2023
   alias sample, matching and scoring, the protest-day exclusion list, and the 2023 rows of
   the counts, power and manifest tables. If the 2023 sample adds aliases, 2024 and 2025 are
   re-matched and re-scored with the final list. Until then this file cannot be frozen.
-- **O5. Small 2024 forums.** Archive monthly totals (Arctic Shift `time_series`, comments,
+- **O5 (closed 2026-12-21, owner: keep them as they are). Small 2024 forums.** Archive monthly totals (Arctic Shift `time_series`, comments,
   April 1 to September 30; fetched 2026-12-21) against what was collected:
 
   | Subreddit | Collected 2024 | Archive 2024 | Archive 2023 | Archive 2025 | Archive 2026 |
@@ -421,13 +452,12 @@ test (was O3); the S3 ranking stays, with "no difference" stated as the expectat
   | r/SacramentoAthletics | 341 | 341 | 0 | 22,994 | 19,154 |
 
   Collected equals archive in every month. The forums were small in 2024 by the archive's
-  own count, and 2023 looks similar. Proposed: keep them as they are and close O5, stating
-  that an undercount inside the archive cannot be ruled out.
-- **O6. Robustness.** R2, R4, R5, R6 built and run on 2026 (above). Still open: (a) whether
-  R6 becomes a validity gate, and its rule (proposed: a season's S1 results are reported as
-  failed alignment if the R6 lead slope is significant at 0.05 and larger than 10% of that
-  group's b_0); (b) R3 needs a VADER scoring of every season (local compute, time not
-  measured) or is struck.
+  own count, and 2023 looks similar. Kept as they are; an undercount inside the archive
+  itself cannot be ruled out.
+- **O6 (closed 2026-12-21, owner).** (a) R6 is the alignment gate, decision rule 4.
+  (b) R3 runs: VADER copies exist for 2026, 2025 and 2024 (about 3 minutes per season on
+  one core). 2023 gets one after it is matched and scored:
+  `uv run fansent --data-dir data/seasons/2023 score-vader`.
 - **O7. Public timestamp.** Pushing the freeze commit gives it one; held by the owner
   (design Q6).
 
