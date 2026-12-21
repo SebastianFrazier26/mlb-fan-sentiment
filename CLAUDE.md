@@ -16,13 +16,16 @@ progress; read at session start, update on meaningful deltas).
 
 - `src/fansent/cli.py` — argparse entry point `fansent`
 - `src/fansent/rosters.py`, `stats.py` — MLB Stats API -> `players.csv`, weekly `stats.csv`
-- `src/fansent/sentiment.py` — VADER over `texts.csv` -> `sentiment.csv`
+- `src/fansent/sentiment.py` — VADER over `texts.csv` -> `sentiment.csv`; `fansent score-vader` = plain-VADER copy of the kept rows (`sentiment_vader.csv`, input of R3)
 - `src/fansent/classifier/` — from-scratch target-aware sentiment classifier, lexicon overlay, eval harness (`clf-eval`, `clf-train`, `score --scorer`)
 - `src/fansent/analyze.py` — legacy lagged partial correlations (`correlate --method partial`)
 - `src/fansent/panel.py`, `composite.py`, `inference.py`, `multitest.py`, `correlate.py` — panel builder, composite index, fit + permutation null (Freedman-Lane default, `--null shuffle` legacy; centered two-sided p; `--estimator mundlak` = opt-in within-player estimand, adds `beta_between`; default `pooled` is the registered one and `confirm` never uses mundlak without a new pre-registration), BH/Holm, `correlate` orchestration
 - `src/fansent/confirm.py` — `fansent confirm`: the pre-registered confirmatory test (`docs/preregistration.md`), spec hard-coded (registered shuffle null; Freedman-Lane only as supplementary fields); never run on league data for exploration
 - `src/fansent/hierarchical.py` — Gibbs-sampled hierarchical model (`fit` -> `FitResult`); `diagnostics.py` (split-R-hat, bulk ESS); `model_data.py` (panel -> arrays)
 - `src/fansent/power.py` — `fansent power`: simulated power curves and MDE of the fanbase test
+- `src/fansent/daypanel.py`, `reaction.py` — reverse-direction study (spec `docs/superpowers/specs/2026-11-23-reverse-direction-design.md`): fan-day panel with local-time alignment (`team_timezones.csv`), per-game runs-above-average, EB talent update/surprise; `fansent react` = S1 distributed lags + overreaction index; robustness R1-R7 are its switches (`reaction.Variant`); R6 is also the alignment gate (`alignment_fails`). 2026 only unless `--prereg` is a FROZEN file; backfilled seasons (`data/seasons/<YYYY>/`) must not be analysed before that
+- `src/fansent/accuracy.py` — `fansent accuracy`: A23 "were the fans right?" (secondary family F7; same season guard as `react`)
+- `src/fansent/backfill_qa.py` — `fansent qa-counts` (counts only, never reads `sentiment.csv`; allowed on closed backfill seasons) and `fansent repl-power` (per-season replication power from those counts)
 - `src/fansent/names.py`, `util.py` — name matching, paths, CSV I/O (also imported by `fansent-collect`)
 - `src/fansent/label.py` — `fansent label`: localhost-only labeling page for eval CSVs (data stays local, gitignored)
 - `src/fansent/site.py` — `fansent snapshot` (run -> aggregate-only `results/published/<run-id>.json`, schema-validated; `--section SCOPE=RUN_DIR` + `--confirm` = schema 2, several runs and the pre-registered result on one page) and `fansent site` (snapshot -> static `site/`, gitignored); only aggregate numbers may ever be published

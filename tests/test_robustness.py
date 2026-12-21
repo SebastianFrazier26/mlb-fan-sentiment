@@ -1,0 +1,310 @@
+"""End-to-end checks of the S1 robustness switches (R2-R6) and the fan-accuracy test on a
+small synthetic season: one fanbase (r/CHICubs, team 112) plus r/baseball."""
+
+import json
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from fansent import accuracy, reaction
+from fansent import daypanel as dp
+
+TEAM = 112
+START, N_DAYS = pd.Timestamp("2026-04-01"), 160
+
+
+def _mentions(rng, texts, sent, attr, tid, pid, date, signal, offset_days):
+    # 23:00 Chicago time on the fan-day (UTC-5 in summer) -> 04:00 UTC the next day.
+    created = date + pd.Timedelta(hours=28) - pd.Timedelta(days=offset_days)
+    for _ in range(int(rng.integers(1, 5))):
+        for sub in ("CHICubs",) + (("baseball",) if rng.random() < 0.3 else ()):
+            tid += 1
+            texts.append(
+                {
+                    "text_id": f"t{tid}",
+                    "player_id": pid,
+                    "created_utc": int(created.tz_localize("UTC").timestamp()),
+                }
+            )
+            sent.append(
+                {
+                    "text_id": f"t{tid}",
+                    "source": dp.REDDIT_SOURCE,
+                    "subreddit": sub,
+                    "player_id": pid,
+                    "compound": float(np.clip(signal + rng.normal(0, 0.3), -1, 1)),
+                }
+            )
+            kind = "explicit" if rng.random() < 0.7 else "reply_inherited"
+            attr.append({"text_id": f"t{tid}", "player_id": pid, "attribution": kind})
+    return tid
+
+
+def _season(tmp_path, seed=0, comment_offset_days=0, n_hit=24, n_pitch=16):
+    """Writes a data dir. Sentiment on a fan-day follows the z-scored value of that day's game
+    (plus a player-level talent signal); comment_offset_days moves every comment that many
+    days earlier, which is what a broken fan-day alignment would look like."""
+    rng = np.random.default_rng(seed)
+    gl = tmp_path / "raw" / "mlb" / "gamelogs" / "2026"
+    gl.mkdir(parents=True)
+    players, texts, sent, attr, sc = [], [], [], [], []
+    tid = 0
+    for i in range(n_hit + n_pitch):
+        pid = str(1000 + i)
+        pitcher = i >= n_hit
+        players.append({"player_id": pid, "is_pitcher": pitcher, "full_name": f"P {pid}"})
+        talent = rng.normal(0, 0.03)
+        splits = []
+        for d in range(N_DAYS):
+            date = START + pd.Timedelta(days=d)
+            off = (pitcher and d % 5 != i % 5) or (not pitcher and rng.random() < 0.1)
+            if off:
+                # Off-day chatter, so the day before a start has rows (the R6 lead needs them).
+                if rng.random() < 0.4:
+                    tid = _mentions(rng, texts, sent, attr, tid, pid, date, 5 * talent, 0)
+                continue
+            if pitcher:
+                er = int(rng.poisson(max(0.3, 2.5 - 30 * talent)))
+                stat = {"outs": 18, "battersFaced": 24, "earnedRuns": er, "hits": er + 3}
+                good = -er
+            else:
+                hr = int(rng.random() < 0.08 + talent)
+                h = hr + int(rng.binomial(3, 0.22 + talent))
+                stat = {"plateAppearances": 4, "atBats": 4, "hits": h, "homeRuns": hr}
+                good = h + 2 * hr
+                for pa in range(4):
+                    sc.append(
+                        {
+                            "game_date": date.date().isoformat(),
+                            "batter": pid,
+                            "pitcher": str(1000 + n_hit + pa % n_pitch),
+                            "woba_denom": 1,
+                            "woba_value": 0.9 if pa < h else 0.0,
+                            "estimated_woba_using_speedangle": (0.7 if pa < h else 0.1)
+                            + rng.normal(0, 0.05),
+                        }
+                    )
+            splits.append(
+                {
+                    "player": {"id": int(pid)},
+                    "date": date.date().isoformat(),
+                    "gameType": "R",
+                    "team": {"id": TEAM},
+                    "isWin": bool(rng.random() < 0.5),
+                    "stat": stat,
+                }
+            )
+            signal = 0.35 * np.tanh(good - (3 if pitcher else 1)) + 5 * talent
+            tid = _mentions(rng, texts, sent, attr, tid, pid, date, signal, comment_offset_days)
+        group = "pitching" if pitcher else "hitting"
+        (gl / f"{pid}_{group}.json").write_text(json.dumps({"stats": [{"splits": splits}]}))
+    weeks = pd.date_range(START - pd.Timedelta(days=START.weekday()), periods=26, freq="7D")
+    pd.DataFrame(players).to_csv(tmp_path / "players.csv", index=False)
+    pd.DataFrame(
+        [
+            {"player_id": p["player_id"], "team_id": TEAM, "week_start": w.date().isoformat()}
+            for p in players
+            for w in weeks
+        ]
+    ).to_csv(tmp_path / "player_teams.csv", index=False)
+    pd.DataFrame(texts).to_csv(tmp_path / "texts.csv", index=False)
+    s = pd.DataFrame(sent)
+    s.to_csv(tmp_path / "sentiment.csv", index=False)
+    s.assign(compound=-s["compound"]).to_csv(tmp_path / "sentiment_flipped.csv", index=False)
+    pd.DataFrame(attr).to_csv(tmp_path / "reddit_attribution.csv", index=False)
+    pd.DataFrame(sc).to_csv(tmp_path / "statcast_pa.csv", index=False)
+    return tmp_path
+
+
+@pytest.fixture(scope="module")
+def season(tmp_path_factory):
+    return _season(tmp_path_factory.mktemp("season"))
+
+
+def _react(data_dir, out, **variant):
+    res = reaction.run(data_dir, 2026, n_boot=2, out_dir=out, variant=reaction.Variant(**variant))
+    return res.set_index(["analysis", "label"])
+
+
+def test_registered_run_has_no_r6_rows(season, tmp_path):
+    res = _react(season, tmp_path)
+    assert "R6" not in res.index.get_level_values(0)
+    assert res.loc[("A1", "hitting b_0"), "z"] > 3
+    meta = pd.read_csv(tmp_path / "s1_meta.csv", header=None, index_col=0)[1]
+    assert meta["value"] == "wraa" and meta["lead_placebo"] == "False"
+
+
+def test_lead_placebo_null_when_aligned_and_fires_when_shifted(season, tmp_path):
+    res = _react(season, tmp_path / "ok", lead_placebo=True)
+    for grp in ("hitting", "pitching"):
+        row = res.loc[("R6", f"{grp} lead b_-1")]
+        assert abs(row["z"]) < 3
+        assert row["family"] == "R6" and np.isnan(row["q_bh"])
+    # BH over F1 is unchanged by the placebo rows.
+    base = _react(season, tmp_path / "base")
+    f1 = base[base["family"] == "F1"]
+    np.testing.assert_allclose(res.loc[f1.index, "q_bh"], f1["q_bh"])
+
+    shifted = _season(tmp_path / "shifted", comment_offset_days=1)
+    bad = _react(shifted, tmp_path / "bad", lead_placebo=True)
+    assert bad.loc[("R6", "hitting lead b_-1"), "z"] > 5
+
+
+def _alignment(out):
+    return pd.read_csv(out / "s1_meta.csv", header=None, index_col=0)[1]["alignment"]
+
+
+def test_alignment_gate_passes_aligned_and_fails_shifted(season, tmp_path):
+    ok = _react(season, tmp_path / "ok", lead_placebo=True)
+    assert not ok.loc[("R6", "hitting lead b_-1"), "gate_fail"]
+    assert _alignment(tmp_path / "ok") == "pass"
+    _react(season, tmp_path / "base")
+    assert _alignment(tmp_path / "base") == "not run"
+
+    shifted = _season(tmp_path / "shifted", comment_offset_days=1)
+    bad = _react(shifted, tmp_path / "bad", lead_placebo=True)
+    row = bad.loc[("R6", "hitting lead b_-1")]
+    assert row["gate_fail"] and abs(row["lead_share"]) > reaction.GATE_RATIO
+    assert _alignment(tmp_path / "bad") == "fail"
+
+
+@pytest.mark.parametrize(
+    ("lead", "se", "b0", "fails"),
+    [
+        (0.010, 0.002, 0.05, True),  # z 5, 20% of b_0
+        (0.004, 0.001, 0.05, False),  # z 4 but only 8%: precise and small passes
+        (0.010, 0.006, 0.05, False),  # 20% but z 1.67: not significant
+        (-0.010, 0.002, 0.05, True),  # a large negative lead is misalignment too
+        (0.010, 0.0052, 0.05, False),  # z 1.92, p 0.054
+        (0.010, 0.0, 0.05, False),
+        (0.010, float("nan"), 0.05, False),
+    ],
+)
+def test_alignment_fails_rule(lead, se, b0, fails):
+    assert reaction.alignment_fails(lead, se, b0) is fails
+
+
+def test_explicit_only_drops_reply_inherited(season):
+    all_m = reaction.load_inputs(season)["mentions"]
+    explicit = reaction.load_inputs(season, explicit_only=True)["mentions"]
+    attr = pd.read_csv(season / "reddit_attribution.csv", dtype={"player_id": str})
+    n_explicit = int((attr["attribution"] == "explicit").sum())
+    assert len(explicit) == n_explicit < len(all_m)
+
+
+def test_sentiment_file_swaps_scorer(season, tmp_path):
+    res = _react(season, tmp_path, sentiment_file="sentiment_flipped.csv")
+    assert res.loc[("A1", "hitting b_0"), "z"] < -3
+
+
+def test_min_mentions_thins_the_panel(season, tmp_path):
+    base = _react(season, tmp_path / "a")
+    thin = _react(season, tmp_path / "b", min_mentions=3)
+    key = ("A1", "hitting b_0")
+    assert thin.loc[key, "n_obs"] < base.loc[key, "n_obs"]
+
+
+def test_xwraa_value_runs(season, tmp_path):
+    res = _react(season, tmp_path, value="xwraa")
+    assert res.loc[("A1", "hitting b_0"), "z"] > 3
+    with pytest.raises(ValueError):
+        _react(season, tmp_path, value="ops")
+
+
+def test_game_xvalues_by_hand():
+    games = pd.DataFrame(
+        {
+            "player_id": ["a", "p", "z"],
+            "date": pd.to_datetime(["2026-05-01"] * 3),
+            "group": ["hitting", "pitching", "hitting"],
+            "v": [9.0, 9.0, 9.0],
+            "n": [4.0, 4.0, 4.0],
+        }
+    )
+    sc = pd.DataFrame(
+        {
+            "player_id": ["a", "b", "p"],
+            "group": ["hitting", "hitting", "pitching"],
+            "date": pd.to_datetime(["2026-05-01"] * 3),
+            "xw_num": [2.0, 0.4, 2.4],
+            "w_den": [4.0, 4.0, 8.0],
+        }
+    )
+    out = dp.game_xvalues(games, sc).set_index("player_id")
+    lg = 2.4 / 8
+    assert "z" not in out.index
+    assert out.loc["a", "v"] == pytest.approx((2.0 - lg * 4) / dp.WOBA_SCALE)
+    assert out.loc["p", "v"] == pytest.approx(-(2.4 - lg * 8) / dp.WOBA_SCALE)
+
+
+def test_daily_lags_leads():
+    games = pd.DataFrame(
+        {"player_id": ["a", "a"], "date": pd.to_datetime(["2026-05-03", "2026-05-04"]), "v": [1, 2]}
+    )
+    days = pd.DataFrame({"player_id": ["a"], "fan_day": pd.to_datetime(["2026-05-03"])})
+    out = dp.daily_lags(games, days, ["v"], 0, n_leads=1).iloc[0]
+    assert (out["v_l0"], out["v_f1"], out["played_f1"]) == (1.0, 2.0, 1.0)
+
+
+def _units(kind, n=600, seed=0):
+    rng = np.random.default_rng(seed)
+    talent = rng.normal(0, 1, n)
+    y1 = talent + rng.normal(0, 1, n)
+    y2 = talent + rng.normal(0, 1, n)
+    s1 = (talent if kind == "insight" else y1) + rng.normal(0, 0.5, n)
+    return pd.DataFrame({"player_id": np.arange(n).astype(str), "s1": s1, "y1": y1, "y2": y2})
+
+
+def test_accuracy_partial_slope_separates_insight_from_echo():
+    echo = accuracy.stats(_units("echo"))
+    assert abs(echo["slope"] / echo["se"]) < 3
+    assert echo["r_s1_y1"] > 0.6 and echo["r_s1_y2"] > 0.2
+    insight = accuracy.stats(_units("insight"))
+    assert insight["slope"] / insight["se"] > 5 and insight["r_partial"] > 0.2
+
+
+def test_accuracy_ols_cr1_matches_textbook_when_one_row_per_cluster():
+    u = _units("echo", n=200, seed=1)
+    X = u[["s1", "y1"]].to_numpy()
+    beta, se = accuracy.ols_cr1(u["y2"].to_numpy(), X, u["player_id"].to_numpy())
+    Xc = np.column_stack([np.ones(len(u)), X])
+    ref = np.linalg.lstsq(Xc, u["y2"].to_numpy(), rcond=None)[0]
+    np.testing.assert_allclose(beta, ref, atol=1e-10)
+    assert np.all(se > 0)
+
+
+def test_halves_floors():
+    games = pd.DataFrame(
+        {
+            "player_id": ["a"] * 4 + ["b"] * 2,
+            "date": pd.to_datetime(
+                ["2026-05-01", "2026-06-01", "2026-07-02", "2026-08-01", "2026-05-01", "2026-08-01"]
+            ),
+            "v": [1.0, 1.0, 2.0, 0.0, 1.0, 1.0],
+            "n": [60.0, 60.0, 60.0, 60.0, 200.0, 50.0],
+        }
+    )
+    m = pd.DataFrame(
+        {
+            "fanbase": ["F"] * 25 + ["F"] * 25,
+            "player_id": ["a"] * 25 + ["b"] * 25,
+            "fan_day": pd.to_datetime(
+                ["2026-06-15"] * 20 + ["2026-07-15"] * 5 + ["2026-06-15"] * 25
+            ),
+            "compound": [0.5] * 20 + [-1.0] * 5 + [0.1] * 25,
+        }
+    )
+    out = accuracy.halves(m, games, "hitting", pd.Timestamp("2026-07-01"))
+    assert out["player_id"].tolist() == ["a"]  # b misses the second-half exposure floor
+    row = out.iloc[0]
+    assert (row["s1"], row["y1"], row["y2"]) == (0.5, 2 / 120, 2 / 120)
+
+
+def test_accuracy_run_end_to_end(season, tmp_path):
+    res = accuracy.run(season, 2026, n_boot=5, out_dir=tmp_path)
+    assert list(res["label"].str.split().str[0]) == ["hitting", "pitching"]
+    assert (res["n_units"] > 10).all() and (res["family"] == "F7").all()
+    assert res["r_s1_y1"].iloc[0] > 0
+    with pytest.raises(SystemExit):
+        accuracy.run(season, 2025, n_boot=0, out_dir=tmp_path)

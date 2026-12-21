@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import csv
+import os
 import sys
+import time
+from collections.abc import Callable
 from pathlib import Path
 
 from .classifier.data import Example
@@ -31,6 +34,8 @@ PARENT_MAX_CHARS = 300
 REPLY_INHERITED = "reply_inherited"
 
 FIELDS = ["text_id", "source", "subreddit", "date", "player_id", "player_name", "compound"]
+# R3 of the reverse study: the same kept rows scored by plain VADER.
+VADER_FILE = "sentiment_vader.csv"
 RELEVANCE_FIELDS = ["text_id", "player_id", "p_relevant", "kept"]
 
 
@@ -182,3 +187,74 @@ def run(
     out = data_dir / SENTIMENT_FILE
     n = write_csv(out, rows, FIELDS)
     print(f"Scored {n} texts ({scorer}) -> {out}")
+
+
+def _count_rows(path: Path) -> int:
+    with open(path, "rb") as f:
+        return sum(buf.count(b"\n") for buf in iter(lambda: f.read(1 << 24), b"")) - 1
+
+
+def vader_copy(
+    data_dir: Path,
+    out_name: str = VADER_FILE,
+    chunk_rows: int = 200_000,
+    log: Callable[[str], None] = print,
+) -> int:
+    """Write `out_name` with sentiment.csv's columns and row set, scored by plain VADER.
+
+    The kept flag is read from relevance.csv, which `run` writes row-aligned with texts.csv,
+    instead of re-running the relevance model: the row set is then exactly the frozen one and
+    relevance.csv is not rewritten. Progress lines carry counts and speed only, never a score
+    summary, because backfilled seasons stay blind until the pre-registration is frozen."""
+    import pandas as pd
+    from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
+
+    analyzer = SentimentIntensityAnalyzer()
+    texts_path, rel_path = data_dir / TEXTS_FILE, data_dir / RELEVANCE_FILE
+    has_rel = rel_path.exists()
+    total = _count_rows(rel_path) if has_rel else None
+    read = {"dtype": str, "keep_default_na": False, "chunksize": chunk_rows}
+    texts = pd.read_csv(texts_path, **read)
+    rels = (
+        pd.read_csv(rel_path, usecols=["text_id", "player_id", "kept"], **read) if has_rel else None
+    )
+    out, part = data_dir / out_name, data_dir / f"{out_name}.part"
+    done = kept = 0
+    t0 = time.monotonic()
+    with open(part, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=FIELDS)
+        w.writeheader()
+        for chunk in texts:
+            if rels is not None:
+                rel = next(rels, None)
+                keys = ["text_id", "player_id"]
+                if rel is None or not rel[keys].reset_index(drop=True).equals(
+                    chunk[keys].reset_index(drop=True)
+                ):
+                    raise SystemExit(f"{rel_path} is not row-aligned with {texts_path}")
+                chunk = chunk[rel["kept"].to_numpy() == "1"]
+            for r in chunk.itertuples(index=False):
+                w.writerow(
+                    {
+                        "text_id": r.text_id,
+                        "source": r.source,
+                        "subreddit": r.subreddit,
+                        "date": r.date,
+                        "player_id": r.player_id,
+                        "player_name": r.player_name,
+                        "compound": round(analyzer.polarity_scores(r.text)["compound"], 4),
+                    }
+                )
+            done += len(chunk) if rels is None else len(rel)
+            kept += len(chunk)
+            rate = done / max(time.monotonic() - t0, 1e-9)
+            eta = f", ETA {(total - done) / rate / 60:.1f} min" if total else ""
+            log(
+                f"{data_dir}: {done:,}/{total or '?'} rows read, {kept:,} scored, {rate:,.0f} rows/s{eta}"
+            )
+    if rels is not None and next(rels, None) is not None:
+        part.unlink()
+        raise SystemExit(f"{rel_path} has more rows than {texts_path}")
+    os.replace(part, out)
+    log(f"Scored {kept:,} kept rows (vader) -> {out}")
+    return kept

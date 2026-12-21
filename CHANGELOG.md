@@ -1,5 +1,65 @@
 # Changelog
 
+## 2026-12-21
+
+- `fansent react --lead-placebo` now applies the R6 alignment gate (owner decision
+  2026-12-21): a group fails if its lead slope is significant at 0.05 and larger than 10% of
+  the same-day reaction b_0. R6 rows gain `b_0`, `lead_share`, `gate_fail`; `s1_meta.csv`
+  gains `alignment` (pass, fail, not run). 2026 passes.
+- `fansent score-vader`: writes `sentiment_vader.csv`, the relevance-kept rows of
+  `sentiment.csv` scored by plain VADER, for robustness run R3 (`react --sentiment-file`).
+  Progress output is counts and speed only. `vaderSentiment` pinned to 3.3.2.
+- `docs/preregistration-reverse.md` (still DRAFT): the gate is decision rule 4; R3 results
+  on 2026; O5 (small 2024 forums kept) and O6 closed.
+- `fansent accuracy`: "were the fans right?", a secondary test of the reverse-direction
+  study (A23, owner decision 2026-12-20). First-half sentiment against second-half
+  performance given first-half performance, team subs, hitters and pitchers.
+- `fansent react` robustness switches: `--explicit-only` (R2), `--sentiment-file` (R3),
+  `--value xwraa` (R4), `--min-mentions` (R5), `--lead-placebo` (R6). The registered run is
+  unchanged (2026 numbers reproduced exactly).
+- Every reverse-study bootstrap now defaults to 999 draws (was 199).
+- `docs/preregistration-reverse.md` (still DRAFT): owner rulings folded in (three seasons,
+  999 draws, ranking kept with "no difference" expected, A23 added), 2026 robustness results,
+  archive check of the small 2024 forums.
+
+## 2026-12-17
+
+- `fansent qa-counts`: counts-only QA of a season data dir (kept mentions, player-days,
+  player-weeks, units, S4 pairs, trade events, per scope and per fanbase). It never opens
+  `sentiment.csv`, so it may run on backfilled seasons before the pre-registration is frozen.
+- `fansent repl-power`: per-season replication power, the 2026 z of each analysis scaled by
+  the square root of each backfilled season's count ratio.
+- `fansent qa-counts --manifest`: bytes, lines and sha256 of a season's data files.
+- `docs/preregistration-reverse.md`: DRAFT pre-registration of the reverse-direction study
+  for owner sign-off. Not frozen; open points O1-O7 listed in the file. 2024 and 2025 were
+  matched and scored locally with the frozen models (counts only looked at); 2023 is not
+  collected.
+
+## 2026-11-23
+
+- Reverse-direction study started (design: `docs/superpowers/specs/2026-11-23-reverse-direction-design.md`).
+  2026 is exploratory; backfilled 2023-2025 seasons are confirmatory and stay closed until a
+  frozen pre-registration exists.
+- `fansent react` (S1, exploratory): fan-day sentiment panel aligned to each fanbase's local
+  time (05:00 cutoff, `team_timezones.csv`), per-game value in runs above average from the game
+  logs, empirical-Bayes talent update vs raw surprise, daily and weekly distributed lags and the
+  overreaction index. Refuses any season other than 2026 without `--prereg` pointing at a file
+  marked `Status: FROZEN`.
+- Owner decisions folded into the design: per-season replication (no pooled test), skill vs
+  luck primary in the knows-ball score, the overreaction index controls for the team result
+  (uncontrolled version kept as a secondary family), a logged alias-discovery sample of
+  backfilled text as a disclosed deviation.
+- `fansent schedule` (final games with first-pitch times) and `fansent react --drop-pregame`.
+- `fansent.skill_luck` (S2): weekly skill/luck components from game logs and Statcast PA rows,
+  fan slopes vs a rest-of-season persistence benchmark, luck-overweight `dL` with a
+  player-block bootstrap, split-half reliability of each component.
+- `fansent fanbases` (S3): per-fanbase luck overweight (primary) and overreaction (secondary),
+  permutation heterogeneity tests, normal-normal partial pooling (own Gibbs sampler),
+  knows-ball score with 2:1 weights, posterior ranks and tiers, per-fanbase split-half
+  reliability flag, and a parametric power function for the per-season replication rule.
+- `fansent homers` (S4), `fansent context` (S5), `fansent trades` (S6). S5 leaves out the
+  games-back interaction (needs daily standings).
+
 ## 2026-11-22
 
 - `docs/results-2026-11.md`: the unconverged ERA fit was the pooled-estimator one only. Re-run

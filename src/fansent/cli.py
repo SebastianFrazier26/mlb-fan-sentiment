@@ -68,6 +68,13 @@ def main(argv: list[str] | None = None) -> None:
         "--no-relevance", action="store_true", help="Score every matched row, no relevance filter"
     )
 
+    p = sub.add_parser(
+        "score-vader",
+        help="R3: write sentiment_vader.csv, the kept rows of sentiment.csv scored by plain VADER "
+        "(kept flags from relevance.csv; prints counts and speed only)",
+    )
+    p.add_argument("--out", default="sentiment_vader.csv", help="Output file name in the data dir")
+
     def add_task(p):
         p.add_argument(
             "--task",
@@ -262,6 +269,122 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--seed", type=int, default=0)
 
     p = sub.add_parser(
+        "react",
+        help="S1 reverse-direction study: fan reaction / overreaction to game results "
+        "(exploratory 2026; other seasons need --prereg)",
+    )
+    p.add_argument("--season", type=int, default=2026)
+    p.add_argument("--prereg", help="Frozen pre-registration file (required off 2026)")
+    p.add_argument("--lags", type=int, default=7, help="Daily lags 0..L")
+    p.add_argument("--cutoff-hour", type=int, default=5, help="Local hour a fan-day starts")
+    p.add_argument("--boot", type=int, default=999, help="Player-block bootstrap draws for OI")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--out", help="Output dir (default: <data-dir>/runs/<date>-react)")
+    p.add_argument(
+        "--drop-pregame",
+        action="store_true",
+        help="R7: drop comments before the team's first pitch that fan-day (needs schedule.csv)",
+    )
+    p.add_argument(
+        "--explicit-only",
+        action="store_true",
+        help="R2: drop reply-inherited mentions (needs reddit_attribution.csv)",
+    )
+    p.add_argument(
+        "--sentiment-file",
+        default="sentiment.csv",
+        help="R3: scored file in the data dir to use instead of sentiment.csv (e.g. VADER)",
+    )
+    p.add_argument(
+        "--value",
+        choices=["wraa", "xwraa"],
+        default="wraa",
+        help="R4: game value; xwraa = Statcast expected runs (needs statcast_pa.csv)",
+    )
+    p.add_argument(
+        "--min-mentions", type=int, default=1, help="R5: drop fan-days with fewer mentions"
+    )
+    p.add_argument(
+        "--lead-placebo",
+        action="store_true",
+        help="R6: also fit S1a with the next fan-day's game added; its slope must be ~0",
+    )
+
+    p = sub.add_parser(
+        "skill-luck", help="S2 reverse-direction study: fan weight on skill vs luck components"
+    )
+    p.add_argument("--season", type=int, default=2026)
+    p.add_argument("--prereg", help="Frozen pre-registration file (required off 2026)")
+    p.add_argument("--boot", type=int, default=999)
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--out", help="Output dir (default: <data-dir>/runs/<date>-skill-luck)")
+
+    p = sub.add_parser(
+        "fanbases", help="S3: fanbase heterogeneity tests, partial pooling, knows-ball ranks"
+    )
+    p.add_argument("--season", type=int, default=2026)
+    p.add_argument("--prereg", help="Frozen pre-registration file (required off 2026)")
+    p.add_argument("--perm", type=int, default=999, help="Permutations per heterogeneity test")
+    p.add_argument("--boot", type=int, default=999, help="Bootstrap draws for per-fanbase SEs")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--out", help="Output dir (default: <data-dir>/runs/<date>-fanbases)")
+
+    for name, helptext in (
+        ("homers", "S4: team-sub fans vs r/baseball on the same player-weeks"),
+        ("context", "S5: reaction by team context (win, win pct, new to team, rookie)"),
+        ("trades", "S6: traded players, old vs new fanbase"),
+    ):
+        p = sub.add_parser(name, help=helptext)
+        p.add_argument("--season", type=int, default=2026)
+        p.add_argument("--prereg", help="Frozen pre-registration file (required off 2026)")
+        p.add_argument("--out", required=True, help="Output dir")
+        if name == "homers":
+            p.add_argument("--s1-dir", required=True, help="fansent react output dir")
+            p.add_argument("--s2-dir", required=True, help="fansent skill-luck output dir")
+            p.add_argument("--boot", type=int, default=999)
+
+    p = sub.add_parser(
+        "accuracy",
+        help="Were the fans right? First-half sentiment vs second-half performance given "
+        "first-half performance (secondary test, team subs)",
+    )
+    p.add_argument("--season", type=int, default=2026)
+    p.add_argument("--prereg", help="Frozen pre-registration file (required off 2026)")
+    p.add_argument("--boot", type=int, default=999)
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--out", help="Output dir (default: <data-dir>/runs/<date>-accuracy)")
+
+    p = sub.add_parser(
+        "qa-counts",
+        help="Counts-only QA of a season data dir (kept mentions, player-days, units, pairs, "
+        "trades); never reads sentiment.csv, so it is allowed on closed backfill seasons",
+    )
+    p.add_argument("--out", help="Output dir (default: <data-dir>/qa)")
+    p.add_argument(
+        "--manifest",
+        action="store_true",
+        help="Only write manifest.csv (bytes, lines, sha256 of the season's data files)",
+    )
+
+    p = sub.add_parser(
+        "repl-power",
+        help="Per-season replication power: reference z scaled by each season's QA counts",
+    )
+    p.add_argument("--z", required=True, help="CSV with analysis, label, z2026")
+    p.add_argument("--ref", required=True, help="Dir with the reference qa_scope_counts.csv")
+    p.add_argument(
+        "--season",
+        action="append",
+        required=True,
+        metavar="YEAR=DIR",
+        help="Season and the dir with its qa_scope_counts.csv (repeat per season)",
+    )
+    p.add_argument("--out", help="Write the table to this CSV")
+
+    p = sub.add_parser("schedule", help="Fetch the season's final games -> schedule.csv")
+    p.add_argument("--season", type=int, default=2026)
+
+    p = sub.add_parser(
         "power",
         help="Simulated power / minimum detectable effect of the fanbase test",
     )
@@ -353,6 +476,10 @@ def main(argv: list[str] | None = None) -> None:
             Path(args.relevance_model) if args.relevance_model else None,
             not args.no_relevance,
         )
+    elif args.command == "score-vader":
+        from . import sentiment
+
+        sentiment.vader_copy(data_dir, args.out, log=lambda m: print(m, flush=True))
     elif args.command == "clf-fetch-embeddings":
         from .classifier import embeddings
 
@@ -488,6 +615,104 @@ def main(argv: list[str] | None = None) -> None:
             args.league_fanbases,
             Path(args.out_dir) if args.out_dir else None,
         )
+    elif args.command == "react":
+        from . import reaction
+
+        res = reaction.run(
+            data_dir,
+            args.season,
+            Path(args.prereg) if args.prereg else None,
+            args.lags,
+            args.cutoff_hour,
+            args.boot,
+            args.seed,
+            Path(args.out) if args.out else None,
+            args.drop_pregame,
+            reaction.Variant(
+                explicit_only=args.explicit_only,
+                sentiment_file=args.sentiment_file,
+                value=args.value,
+                min_mentions=args.min_mentions,
+                lead_placebo=args.lead_placebo,
+            ),
+        )
+        print(res.to_string(index=False))
+        if args.lead_placebo:
+            failed = res.loc[res["analysis"] == "R6", "gate_fail"].astype(bool).any()
+            print(f"R6 alignment gate: {'FAIL' if failed else 'pass'}")
+    elif args.command == "skill-luck":
+        from . import skill_luck
+
+        res = skill_luck.run(
+            data_dir,
+            args.season,
+            Path(args.prereg) if args.prereg else None,
+            args.boot,
+            args.seed,
+            Path(args.out) if args.out else None,
+        )
+        print(res.to_string(index=False))
+    elif args.command == "fanbases":
+        from . import fanbase_rank
+
+        res = fanbase_rank.run(
+            data_dir,
+            args.season,
+            Path(args.prereg) if args.prereg else None,
+            args.perm,
+            args.boot,
+            args.seed,
+            Path(args.out) if args.out else None,
+        )
+        print(res.to_string(index=False))
+    elif args.command in ("homers", "context", "trades"):
+        import importlib
+
+        mod = importlib.import_module(f"fansent.{args.command}")
+        prereg = Path(args.prereg) if args.prereg else None
+        if args.command == "homers":
+            res = mod.run(
+                data_dir, args.season, prereg, args.s1_dir, args.s2_dir, args.out, args.boot
+            )
+        else:
+            res = mod.run(data_dir, args.season, prereg, args.out)
+        print(res.to_string(index=False))
+    elif args.command == "accuracy":
+        from . import accuracy
+
+        res = accuracy.run(
+            data_dir,
+            args.season,
+            Path(args.prereg) if args.prereg else None,
+            args.boot,
+            args.seed,
+            Path(args.out) if args.out else None,
+        )
+        print(res.to_string(index=False))
+    elif args.command == "qa-counts":
+        from . import backfill_qa
+
+        out = Path(args.out) if args.out else data_dir / "qa"
+        if args.manifest:
+            out.mkdir(parents=True, exist_ok=True)
+            manifest = backfill_qa.file_manifest(data_dir)
+            manifest.to_csv(out / "manifest.csv", index=False)
+            print(manifest.to_string(index=False))
+        else:
+            scope, _ = backfill_qa.run(data_dir, out)
+            print(scope.to_string(index=False))
+    elif args.command == "repl-power":
+        from . import backfill_qa
+
+        seasons = {int(y): Path(d) for y, d in (s.split("=", 1) for s in args.season)}
+        table = backfill_qa.run_power(Path(args.z), Path(args.ref), seasons)
+        if args.out:
+            table.to_csv(args.out, index=False)
+        print(table.round(3).to_string(index=False))
+    elif args.command == "schedule":
+        from . import schedule
+
+        schedule.run(args.season, data_dir)
     elif args.command == "confirm":
         from . import confirm
 
