@@ -2,6 +2,26 @@
 
 ## 2026-12-21
 
+- Review fixes for the reverse-direction study (PR #21 review), before any 2023-2025 run:
+  - BH and Holm leave a NaN p-value out of its family instead of turning every q in the
+    family into NaN; every results file gains `tests_dropped` (rows left out).
+  - `fansent homers` (A14, A15) refuses S1 / S2 run directories whose metadata does not
+    match the requested season and the registered settings; `fansent skill-luck` now writes
+    `s2_meta.csv` for that check.
+  - `relevance.csv` with a duplicated `(text_id, player_id)` is refused at load (it would
+    have multiplied sentiment rows).
+  - The R6 alignment gate is three-way: pass, fail, or undefined (lead test not computable).
+    Undefined counts as not passed until the owner rules (open point O8). R6 rows: column
+    `gate_fail` replaced by `gate`; `s1_meta.csv` and every S1 row gain `alignment` and
+    `alignment_passed`.
+  - Bootstrap intervals report the number of NaN draws left out (`boot_dropped`); the S2
+    bootstrap p is computed over the finite draws.
+  - CLI checks: `--cutoff-hour` 0..23, `--min-mentions` >= 1, `--lags` >= 0, `--boot` >= 2
+    (or 0 where a command can skip the bootstrap), `--sentiment-file` must be a file inside
+    the data dir, `repl-power --season` must be `YEAR=DIR`. `fansent schedule` caches a
+    season only once every game in it is final.
+  - 2026 registered S1 numbers unchanged (re-run without bootstrap matches the 2026-12-21
+    run exactly).
 - `fansent react --lead-placebo` now applies the R6 alignment gate (owner decision
   2026-12-21): a group fails if its lead slope is significant at 0.05 and larger than 10% of
   the same-day reaction b_0. R6 rows gain `b_0`, `lead_share`, `gate_fail`; `s1_meta.csv`
