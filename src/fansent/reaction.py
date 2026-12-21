@@ -299,6 +299,46 @@ class Variant:
 
 
 REGISTERED = Variant()
+REGISTERED_LAGS = 7
+REGISTERED_CUTOFF_HOUR = 5
+S1_META_FILE = "s1_meta.csv"
+
+
+def registered_s1_meta(season: int) -> dict:
+    """s1_meta.csv fields a run must carry to count as the registered S1 run of `season`."""
+    return {
+        "season": season,
+        "n_lags": REGISTERED_LAGS,
+        "cutoff_hour": REGISTERED_CUTOFF_HOUR,
+        "drop_pregame": False,
+        "explicit_only": REGISTERED.explicit_only,
+        "sentiment_file": REGISTERED.sentiment_file,
+        "value": REGISTERED.value,
+        "min_mentions": REGISTERED.min_mentions,
+        "n_boot": REGISTERED_DRAWS,
+    }
+
+
+def read_meta(path: Path) -> pd.Series:
+    return pd.read_csv(path, header=None, index_col=0, dtype=str, keep_default_na=False)[1]
+
+
+def require_meta(run_dir: Path, name: str, expected: dict, what: str) -> None:
+    """Refuse a run directory whose metadata does not match `expected` (compared as text)."""
+    path = Path(run_dir) / name
+    if not path.exists():
+        raise SystemExit(
+            f"{path} missing: cannot verify that {run_dir} is the registered {what} run; "
+            f"re-run {what} with this version, which writes it"
+        )
+    meta = read_meta(path)
+    bad = [
+        f"{k}={meta.get(k, '<missing>')} (need {v})"
+        for k, v in expected.items()
+        if meta.get(k) != str(v)
+    ]
+    if bad:
+        raise SystemExit(f"{run_dir} is not the registered {what} run: " + ", ".join(bad))
 
 
 def build(
@@ -358,8 +398,8 @@ def run(
     data_dir: Path,
     season: int = EXPLORATORY_SEASON,
     prereg: Path | None = None,
-    n_lags: int = 7,
-    cutoff_hour: int = 5,
+    n_lags: int = REGISTERED_LAGS,
+    cutoff_hour: int = REGISTERED_CUTOFF_HOUR,
     n_boot: int = REGISTERED_DRAWS,
     seed: int = 0,
     out_dir: Path | None = None,
@@ -506,5 +546,5 @@ def run(
         "units": int(panel["unit"].nunique()),
         "players": int(panel["player_id"].nunique()),
     }
-    pd.Series(meta).to_csv(out_dir / "s1_meta.csv", header=False)
+    pd.Series(meta).to_csv(out_dir / S1_META_FILE, header=False)
     return res_df

@@ -47,6 +47,23 @@ LUCK = {
 }
 MIN_EXPOSURE = {"hitting": 10, "pitching": 12}
 MIN_ROS = 50
+REGISTERED_MIN_MENTIONS = 3
+S2_META_FILE = "s2_meta.csv"
+
+
+def registered_s2_meta(season: int) -> dict:
+    """s2_meta.csv fields a run must carry to count as the registered S2 run of `season`."""
+    from .reaction import REGISTERED_DRAWS
+    from .util import SENTIMENT_FILE
+
+    return {
+        "season": season,
+        "cutoff_hour": 5,
+        "explicit_only": False,
+        "sentiment_file": SENTIMENT_FILE,
+        "min_mentions": REGISTERED_MIN_MENTIONS,
+        "n_boot": REGISTERED_DRAWS,
+    }
 
 
 def week_of(d: pd.Series) -> pd.Series:
@@ -294,6 +311,11 @@ def split_half_reliability(games: pd.DataFrame, sc_daily: pd.DataFrame | None) -
     return pd.DataFrame(rows)
 
 
+def write_meta(out_dir: Path, season: int, min_mentions: int, n_boot: int, seed: int) -> None:
+    meta = registered_s2_meta(season) | {"min_mentions": min_mentions, "n_boot": n_boot}
+    pd.Series(meta | {"seed": seed}).to_csv(out_dir / S2_META_FILE, header=False)
+
+
 def build(data_dir: Path, season: int, cutoff_hour: int = 5):
     """(fan-week panel with components, benchmark panel, component table, games)."""
     from .panel import load_fanbase_teams, load_team_subreddits
@@ -337,7 +359,7 @@ def run(
     n_boot: int = 999,
     seed: int = 0,
     out_dir: Path | None = None,
-    min_mentions: int = 3,
+    min_mentions: int = REGISTERED_MIN_MENTIONS,
 ) -> pd.DataFrame:
     import datetime as dt
 
@@ -400,4 +422,5 @@ def run(
     comp.to_csv(out_dir / "s2_components.csv", index=False)
     pd.concat(fanbase_draws).to_csv(out_dir / "s2_boot_draws.csv", index=False)
     split_half_reliability(games, sc_daily).to_csv(out_dir / "s2_reliability.csv", index=False)
+    write_meta(out_dir, season, min_mentions, n_boot, seed)
     return res

@@ -117,6 +117,19 @@ def p_two_sided(est: float, se: float) -> float:
     return float(2 * norm.sf(abs(est / se))) if se > 0 else float("nan")
 
 
+def check_runs(s1_dir, s2_dir, season: int) -> None:
+    """A14 / A15 combine this season's S4 with earlier S1 and S2 runs: both must be the
+    registered runs of the same season."""
+    from . import reaction, skill_luck
+
+    reaction.require_meta(
+        s1_dir, reaction.S1_META_FILE, reaction.registered_s1_meta(season), "react (S1)"
+    )
+    reaction.require_meta(
+        s2_dir, skill_luck.S2_META_FILE, skill_luck.registered_s2_meta(season), "skill-luck (S2)"
+    )
+
+
 def run(data_dir, season: int, prereg, s1_dir, s2_dir, out_dir, n_boot: int = 999, seed=0):
     """A12-A15. A14 reads the S1 run (s1_results.csv, primary OI rows); A15 reads the S2 run
     (team dL) and fits r/baseball dL here with the same bootstrap."""
@@ -126,6 +139,7 @@ def run(data_dir, season: int, prereg, s1_dir, s2_dir, out_dir, n_boot: int = 99
     from .multitest import correct
 
     reaction.require_open_season(season, prereg)
+    check_runs(s1_dir, s2_dir, season)
     data_dir, out_dir = Path(data_dir), Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     _, wk, _, _ = reaction.build(data_dir, season, 7, 5)
