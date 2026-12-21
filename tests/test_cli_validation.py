@@ -25,7 +25,7 @@ def _exit(argv, capsys) -> str:
         (["react", "--lags", "two"], "not an integer"),
         (["skill-luck", "--boot", "0"], "allowed: >= 2"),
         (["fanbases", "--boot", "1"], "allowed: >= 2"),
-        (["homers", "--out", "o", "--s1-dir", "a", "--s2-dir", "b", "--boot", "0"], ">= 2"),
+        (["homers", "--out", "o", "--s1-dir", "a", "--s2-dir", "b", "--boot", "500"], "999"),
         (["accuracy", "--boot", "1"], "allowed: >= 2 or 0"),
         (["repl-power", "--z", "z", "--ref", "r", "--season", "2024"], "expected YEAR=DIR"),
         (["repl-power", "--z", "z", "--ref", "r", "--season", "24=x"], "expected YEAR=DIR"),

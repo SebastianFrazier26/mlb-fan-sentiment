@@ -34,7 +34,8 @@ import numpy as np
 import pandas as pd
 
 from . import daypanel as dp
-from .reaction import LEAGUE_FANBASE, within_wls
+from .reaction import LEAGUE_FANBASE, Variant, input_digest, s1_input_files, within_wls
+from .util import SENTIMENT_FILE
 
 STATCAST_FILE = "statcast_pa.csv"
 SKILL = {
@@ -51,10 +52,16 @@ REGISTERED_MIN_MENTIONS = 3
 S2_META_FILE = "s2_meta.csv"
 
 
+def s2_input_files(sentiment_file: str, explicit_only: bool) -> list[str]:
+    return [
+        *s1_input_files(Variant(explicit_only=explicit_only, sentiment_file=sentiment_file)),
+        STATCAST_FILE,
+    ]
+
+
 def registered_s2_meta(season: int) -> dict:
     """s2_meta.csv fields a run must carry to count as the registered S2 run of `season`."""
     from .reaction import REGISTERED_DRAWS
-    from .util import SENTIMENT_FILE
 
     return {
         "season": season,
@@ -321,18 +328,46 @@ def boot_p(draws) -> float:
     return float(min(1.0, 2 * min((d <= 0).mean(), (d >= 0).mean()) + 1 / (d.size + 1)))
 
 
-def write_meta(out_dir: Path, season: int, min_mentions: int, n_boot: int, seed: int) -> None:
-    meta = registered_s2_meta(season)
-    meta |= {"min_mentions": min_mentions, "n_boot": n_boot, "seed": seed}
+def write_meta(
+    out_dir: Path,
+    data_dir: Path,
+    season: int,
+    *,
+    cutoff_hour: int,
+    explicit_only: bool,
+    sentiment_file: str,
+    min_mentions: int,
+    n_boot: int,
+    seed: int,
+) -> None:
+    meta = {
+        "season": season,
+        "cutoff_hour": cutoff_hour,
+        "explicit_only": explicit_only,
+        "sentiment_file": sentiment_file,
+        "min_mentions": min_mentions,
+        "n_boot": n_boot,
+        "seed": seed,
+        "data_dir": str(Path(data_dir).resolve()),
+        "inputs_sha256": input_digest(
+            data_dir, season, s2_input_files(sentiment_file, explicit_only)
+        ),
+    }
     pd.Series(meta).to_csv(out_dir / S2_META_FILE, header=False)
 
 
-def build(data_dir: Path, season: int, cutoff_hour: int = 5):
+def build(
+    data_dir: Path,
+    season: int,
+    cutoff_hour: int = 5,
+    explicit_only: bool = False,
+    sentiment_file: str = SENTIMENT_FILE,
+):
     """(fan-week panel with components, benchmark panel, component table, games)."""
     from .panel import load_fanbase_teams, load_team_subreddits
     from .reaction import load_inputs
 
-    inp = load_inputs(data_dir)
+    inp = load_inputs(data_dir, sentiment_file, explicit_only)
     games = dp.read_game_logs(data_dir / "raw" / "mlb" / "gamelogs" / str(season))
     group = dp.player_group(inp["players"])
     games = games[games["group"] == games["player_id"].map(group)].reset_index(drop=True)
@@ -371,6 +406,9 @@ def run(
     seed: int = 0,
     out_dir: Path | None = None,
     min_mentions: int = REGISTERED_MIN_MENTIONS,
+    cutoff_hour: int = 5,
+    explicit_only: bool = False,
+    sentiment_file: str = SENTIMENT_FILE,
 ) -> pd.DataFrame:
     import datetime as dt
 
@@ -380,7 +418,9 @@ def run(
     require_open_season(season, prereg)
     out_dir = out_dir or data_dir / "runs" / f"{dt.datetime.now(dt.UTC).date()}-skill-luck"
     out_dir.mkdir(parents=True, exist_ok=True)
-    fan, bench, games, sc_daily = build(data_dir, season)
+    fan, bench, games, sc_daily = build(
+        data_dir, season, cutoff_hour, explicit_only, sentiment_file
+    )
     fan = fan[fan["n_mentions"] >= min_mentions]
     team = fan[fan["fanbase"] != LEAGUE_FANBASE]
     results, comps, fanbase_draws = [], [], []
@@ -432,5 +472,15 @@ def run(
     comp.to_csv(out_dir / "s2_components.csv", index=False)
     pd.concat(fanbase_draws).to_csv(out_dir / "s2_boot_draws.csv", index=False)
     split_half_reliability(games, sc_daily).to_csv(out_dir / "s2_reliability.csv", index=False)
-    write_meta(out_dir, season, min_mentions, n_boot, seed)
+    write_meta(
+        out_dir,
+        data_dir,
+        season,
+        cutoff_hour=cutoff_hour,
+        explicit_only=explicit_only,
+        sentiment_file=sentiment_file,
+        min_mentions=min_mentions,
+        n_boot=n_boot,
+        seed=seed,
+    )
     return res

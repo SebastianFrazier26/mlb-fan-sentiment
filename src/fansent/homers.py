@@ -117,17 +117,20 @@ def p_two_sided(est: float, se: float) -> float:
     return float(2 * norm.sf(abs(est / se))) if se > 0 else float("nan")
 
 
-def check_runs(s1_dir, s2_dir, season: int) -> None:
+def check_runs(s1_dir, s2_dir, season: int, data_dir) -> None:
     """A14 / A15 combine this season's S4 with earlier S1 and S2 runs: both must be the
-    registered runs of the same season."""
+    registered runs of the same season, on the same input files as this run."""
     from . import reaction, skill_luck
 
-    reaction.require_meta(
-        s1_dir, reaction.S1_META_FILE, reaction.registered_s1_meta(season), "react (S1)"
-    )
-    reaction.require_meta(
-        s2_dir, skill_luck.S2_META_FILE, skill_luck.registered_s2_meta(season), "skill-luck (S2)"
-    )
+    s1 = reaction.registered_s1_meta(season) | {
+        "inputs_sha256": reaction.input_digest(data_dir, season, reaction.s1_input_files())
+    }
+    reaction.require_meta(s1_dir, reaction.S1_META_FILE, s1, "react (S1)")
+    s2_files = skill_luck.s2_input_files(skill_luck.SENTIMENT_FILE, False)
+    s2 = skill_luck.registered_s2_meta(season) | {
+        "inputs_sha256": reaction.input_digest(data_dir, season, s2_files)
+    }
+    reaction.require_meta(s2_dir, skill_luck.S2_META_FILE, s2, "skill-luck (S2)")
 
 
 def run(data_dir, season: int, prereg, s1_dir, s2_dir, out_dir, n_boot: int = 999, seed=0):
@@ -139,7 +142,12 @@ def run(data_dir, season: int, prereg, s1_dir, s2_dir, out_dir, n_boot: int = 99
     from .multitest import correct
 
     reaction.require_open_season(season, prereg)
-    check_runs(s1_dir, s2_dir, season)
+    if n_boot != reaction.REGISTERED_DRAWS:
+        raise SystemExit(
+            f"homers: A15 combines its r/baseball bootstrap with the registered S2 run, so it "
+            f"uses {reaction.REGISTERED_DRAWS} draws too (got {n_boot})"
+        )
+    check_runs(s1_dir, s2_dir, season, data_dir)
     data_dir, out_dir = Path(data_dir), Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     _, wk, _, _ = reaction.build(data_dir, season, 7, 5)

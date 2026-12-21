@@ -378,7 +378,12 @@ def main(argv: list[str] | None = None) -> None:
         if name == "homers":
             p.add_argument("--s1-dir", required=True, help="fansent react output dir")
             p.add_argument("--s2-dir", required=True, help="fansent skill-luck output dir")
-            p.add_argument("--boot", type=BOOT, default=999)
+            p.add_argument(
+                "--boot",
+                type=int_in(999, 999),
+                default=999,
+                help="r/baseball dL bootstrap draws for A15; fixed at the registered 999",
+            )
 
     p = sub.add_parser(
         "accuracy",

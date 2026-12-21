@@ -133,6 +133,9 @@ def test_registered_run_has_no_r6_rows(season, tmp_path):
     assert res.loc[("A1", "hitting b_0"), "z"] > 3
     meta = pd.read_csv(tmp_path / "s1_meta.csv", header=None, index_col=0)[1]
     assert meta["value"] == "wraa" and meta["lead_placebo"] == "False"
+    digest = reaction.input_digest(season, 2026, reaction.s1_input_files())
+    assert meta["inputs_sha256"] == digest
+    assert meta["data_dir"] == str(season.resolve())
 
 
 def test_lead_placebo_null_when_aligned_and_fires_when_shifted(season, tmp_path):

@@ -22,6 +22,7 @@ s1_meta.csv and every S1 row carries its group's result).
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -387,6 +388,43 @@ def registered_s1_meta(season: int) -> dict:
     }
 
 
+def gamelog_dir(data_dir: Path, season: int) -> Path:
+    return Path(data_dir) / "raw" / "mlb" / "gamelogs" / str(season)
+
+
+def input_digest(data_dir: Path, season: int, files: list[str]) -> str:
+    """sha256 over the named data files (name + bytes; a missing file hashes as missing) and
+    every game log of the season. Recorded in run metadata so a run on another copy of the
+    data with the same season label cannot pass for this one."""
+    h = hashlib.sha256()
+    data_dir = Path(data_dir)
+    gl = gamelog_dir(data_dir, season)
+    logs = sorted(gl.iterdir()) if gl.is_dir() else []
+    for path in [data_dir / f for f in files] + logs:
+        h.update(str(path.relative_to(data_dir)).encode() + b"\0")
+        if not path.is_file():
+            h.update(b"<missing>\0")
+            continue
+        with path.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+        h.update(b"\0")
+    return h.hexdigest()
+
+
+def s1_input_files(variant: Variant = REGISTERED, drop_pregame: bool = False) -> list[str]:
+    from .skill_luck import STATCAST_FILE
+
+    files = [variant.sentiment_file, RELEVANCE_FILE, TEXTS_FILE, PLAYERS_FILE, PLAYER_TEAMS_FILE]
+    if variant.explicit_only:
+        files.append(REDDIT_ATTRIBUTION_FILE)
+    if variant.value == "xwraa":
+        files.append(STATCAST_FILE)
+    if drop_pregame:
+        files.append(SCHEDULE_FILE)
+    return files
+
+
 def read_meta(path: Path) -> pd.Series:
     return pd.read_csv(path, header=None, index_col=0, dtype=str, keep_default_na=False)[1]
 
@@ -616,6 +654,8 @@ def run(
         "week_rows": len(wk),
         "units": int(panel["unit"].nunique()),
         "players": int(panel["player_id"].nunique()),
+        "data_dir": str(Path(data_dir).resolve()),
+        "inputs_sha256": input_digest(data_dir, season, s1_input_files(variant, drop_pregame)),
     }
     pd.Series(meta).to_csv(out_dir / S1_META_FILE, header=False)
     return res_df
