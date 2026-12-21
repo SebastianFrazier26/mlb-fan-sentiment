@@ -387,7 +387,7 @@ def test_accuracy_run_end_to_end(season, tmp_path):
     assert list(res["label"].str.split().str[0]) == ["hitting", "pitching"]
     assert (res["n_units"] > 10).all() and (res["family"] == "F7").all()
     assert res["r_s1_y1"].iloc[0] > 0
-    assert (res["r_partial_boot_dropped"] == 0).all() and (res["tests_dropped"] == 0).all()
+    assert (res["r_partial_boot_dropped"] == 0).all() and (res["tests_untestable"] == 0).all()
     with pytest.raises(SystemExit):
         accuracy.run(season, 2025, n_boot=0, out_dir=tmp_path)
 

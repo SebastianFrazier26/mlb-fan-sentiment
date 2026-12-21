@@ -187,6 +187,6 @@ def run(data_dir, season: int, prereg, s1_dir, s2_dir, out_dir, n_boot: int = 99
     res = pd.DataFrame(rows)
     res["p"] = [p_two_sided(e, s) for e, s in zip(res["estimate"], res["se"], strict=True)]
     res["family"] = "F4"
-    res["q_bh"], res["p_holm"], res["tests_dropped"] = correct(res["p"].to_numpy())
+    res["q_bh"], res["p_holm"], res["tests_untestable"] = correct(res["p"].to_numpy())
     res.to_csv(out_dir / "s4_results.csv", index=False)
     return res

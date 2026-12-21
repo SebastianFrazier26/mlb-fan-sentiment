@@ -461,13 +461,13 @@ def run(
         fanbase_draws.append(boot.assign(group=group))
     res = pd.DataFrame(results)
     res["family"] = "F2"
-    res["q_bh"], res["p_holm"], res["tests_dropped"] = correct(res["p_boot"].to_numpy())
+    res["q_bh"], res["p_holm"], res["tests_untestable"] = correct(res["p_boot"].to_numpy())
     comp = pd.DataFrame(comps)
     from scipy.stats import norm
 
     comp["p_b"] = 2 * norm.sf(np.abs(comp["b"] / comp["b_se"]))
     comp["family"] = "F2c"
-    comp["q_bh_b"], _, comp["tests_dropped"] = correct(comp["p_b"].to_numpy())
+    comp["q_bh_b"], _, comp["tests_untestable"] = correct(comp["p_b"].to_numpy())
     res.to_csv(out_dir / "s2_results.csv", index=False)
     comp.to_csv(out_dir / "s2_components.csv", index=False)
     pd.concat(fanbase_draws).to_csv(out_dir / "s2_boot_draws.csv", index=False)

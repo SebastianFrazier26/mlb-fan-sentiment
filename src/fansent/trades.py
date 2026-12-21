@@ -122,6 +122,6 @@ def run(data_dir, season: int, prereg, out_dir) -> pd.DataFrame:
     res["p"] = 2 * norm.sf(np.abs(res["estimate"] / res["se"]))
     res["n_events"] = len(events)
     res["family"] = "F6"
-    res["q_bh"], res["p_holm"], res["tests_dropped"] = correct(res["p"].to_numpy())
+    res["q_bh"], res["p_holm"], res["tests_untestable"] = correct(res["p"].to_numpy())
     res.to_csv(out_dir / "s6_results.csv", index=False)
     return res

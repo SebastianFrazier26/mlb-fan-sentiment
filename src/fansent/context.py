@@ -145,6 +145,6 @@ def run(data_dir, season: int, prereg, out_dir, n_lags: int = 7) -> pd.DataFrame
             )
     res = pd.DataFrame(rows)
     res["family"] = "F5"
-    res["q_bh"], res["p_holm"], res["tests_dropped"] = correct(res["p"].to_numpy())
+    res["q_bh"], res["p_holm"], res["tests_untestable"] = correct(res["p"].to_numpy())
     res.to_csv(out_dir / "s5_results.csv", index=False)
     return res

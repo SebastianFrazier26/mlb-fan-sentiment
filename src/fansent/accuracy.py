@@ -167,7 +167,7 @@ def run(
         rows.append(row)
     res = pd.DataFrame(rows)
     res["family"] = "F7"
-    res["q_bh"], res["p_holm"], res["tests_dropped"] = correct(res["p_test"].to_numpy(float))
+    res["q_bh"], res["p_holm"], res["tests_untestable"] = correct(res["p_test"].to_numpy(float))
     out_dir = out_dir or data_dir / "runs" / f"{dt.datetime.now(dt.UTC).date()}-accuracy"
     out_dir.mkdir(parents=True, exist_ok=True)
     res.to_csv(out_dir / "s7_accuracy.csv", index=False)

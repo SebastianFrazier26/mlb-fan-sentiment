@@ -1,8 +1,9 @@
 """Multiple-comparison corrections, implemented directly (no statsmodels).
 
-A NaN p-value (an untestable row) is left out of the family: the correction runs over the
-finite p-values with m = their count, and the NaN row keeps a NaN q. `correct` also returns
-how many rows were left out, so callers can write it next to the q-values.
+An untestable row (NaN p-value) stays in its family, which keeps its planned size m, and is
+scored as p = 1 (owner ruling 2026-12-21; dropping it would shrink m and loosen the
+correction). `correct` also returns how many rows were untestable, so callers can write it
+next to the q-values.
 """
 
 from __future__ import annotations
@@ -10,13 +11,11 @@ from __future__ import annotations
 import numpy as np
 
 
-def _over_finite(p, adjust) -> np.ndarray:
+def _untestable_as_one(p, adjust) -> np.ndarray:
     p = np.asarray(p, dtype=float)
-    out = np.full(p.shape, np.nan)
-    ok = np.isfinite(p)
-    if ok.any():
-        out[ok] = adjust(p[ok])
-    return out
+    if p.size == 0:
+        return p.copy()
+    return adjust(np.where(np.isfinite(p), p, 1.0))
 
 
 def _bh(p: np.ndarray) -> np.ndarray:
@@ -40,19 +39,19 @@ def _holm(p: np.ndarray) -> np.ndarray:
 
 def benjamini_hochberg(p) -> np.ndarray:
     """BH step-up FDR-adjusted p-values (q-values), valid under independence / PRDS."""
-    return _over_finite(p, _bh)
+    return _untestable_as_one(p, _bh)
 
 
 def holm(p) -> np.ndarray:
     """Holm step-down FWER-adjusted p-values."""
-    return _over_finite(p, _holm)
+    return _untestable_as_one(p, _holm)
 
 
-def n_dropped(p) -> int:
-    """Rows of a family left out of the correction because their p-value is not finite."""
+def n_untestable(p) -> int:
+    """Rows of a family scored as p = 1 because their p-value is not finite."""
     return int((~np.isfinite(np.asarray(p, dtype=float))).sum())
 
 
 def correct(p) -> tuple[np.ndarray, np.ndarray, int]:
-    """(BH q, Holm p, number of NaN p-values left out) for one family."""
-    return benjamini_hochberg(p), holm(p), n_dropped(p)
+    """(BH q, Holm p, number of untestable rows scored as p = 1) for one family."""
+    return benjamini_hochberg(p), holm(p), n_untestable(p)

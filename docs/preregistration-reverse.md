@@ -293,8 +293,10 @@ to read an A5 result cautiously. Uncontrolled OI (A4u; A5u), VADER: 0.93 (4.2), 
 
 1. **Within a season.** Benjamini-Hochberg within each family at q < 0.05; Holm reported
    beside it. F1s is its own family and never rescues or sinks F1. A test whose p-value
-   cannot be computed is left out of its family (m = the computable tests), keeps no q, and
-   the number left out is written beside the q-values (`tests_dropped`, since 2026-12-21).
+   cannot be computed stays in its family, which keeps its planned size, and is scored as
+   p = 1, so it can never be significant and never makes the others easier to pass (owner
+   ruling 2026-12-21). The number of such tests is written beside the q-values
+   (`tests_untestable`).
 2. **Across seasons (owner decision Q1).** A claim is **confirmed** only if its test passes
    rule 1, with the registered direction, in 2023 and in 2024 and in 2025 separately. There
    is no pooled test. A pooled three-season estimate may be shown as description. **OPEN
