@@ -322,8 +322,9 @@ def boot_p(draws) -> float:
 
 
 def write_meta(out_dir: Path, season: int, min_mentions: int, n_boot: int, seed: int) -> None:
-    meta = registered_s2_meta(season) | {"min_mentions": min_mentions, "n_boot": n_boot}
-    pd.Series(meta | {"seed": seed}).to_csv(out_dir / S2_META_FILE, header=False)
+    meta = registered_s2_meta(season)
+    meta |= {"min_mentions": min_mentions, "n_boot": n_boot, "seed": seed}
+    pd.Series(meta).to_csv(out_dir / S2_META_FILE, header=False)
 
 
 def build(data_dir: Path, season: int, cutoff_hour: int = 5):
