@@ -638,8 +638,10 @@ def main(argv: list[str] | None = None) -> None:
         )
         print(res.to_string(index=False))
         if args.lead_placebo:
-            failed = res.loc[res["analysis"] == "R6", "gate_fail"].astype(bool).any()
-            print(f"R6 alignment gate: {'FAIL' if failed else 'pass'}")
+            gates = res.loc[res["analysis"] == "R6", "gate"]
+            result = reaction.season_alignment(dict(enumerate(gates)))
+            passed = reaction.alignment_passed(result)
+            print(f"R6 alignment gate: {result} (counts as passed: {passed})")
     elif args.command == "skill-luck":
         from . import skill_luck
 

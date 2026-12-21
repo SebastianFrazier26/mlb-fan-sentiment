@@ -157,32 +157,51 @@ def _alignment(out):
 
 def test_alignment_gate_passes_aligned_and_fails_shifted(season, tmp_path):
     ok = _react(season, tmp_path / "ok", lead_placebo=True)
-    assert not ok.loc[("R6", "hitting lead b_-1"), "gate_fail"]
+    assert ok.loc[("R6", "hitting lead b_-1"), "gate"] == "pass"
     assert _alignment(tmp_path / "ok") == "pass"
-    _react(season, tmp_path / "base")
+    f1 = ok[ok["family"].isin(["F1", "F1s"])]
+    assert (f1["alignment"] == "pass").all() and f1["alignment_passed"].all()
+    base = _react(season, tmp_path / "base")
     assert _alignment(tmp_path / "base") == "not run"
+    assert (base["alignment"] == "not run").all() and not base["alignment_passed"].any()
 
     shifted = _season(tmp_path / "shifted", comment_offset_days=1)
     bad = _react(shifted, tmp_path / "bad", lead_placebo=True)
     row = bad.loc[("R6", "hitting lead b_-1")]
-    assert row["gate_fail"] and abs(row["lead_share"]) > reaction.GATE_RATIO
+    assert row["gate"] == "fail" and abs(row["lead_share"]) > reaction.GATE_RATIO
     assert _alignment(tmp_path / "bad") == "fail"
+    assert bad.loc[("A1", "hitting b_0"), "alignment"] == "fail"
+    assert not bad.loc[("A4", "team subs hitting OI"), "alignment_passed"]
 
 
 @pytest.mark.parametrize(
-    ("lead", "se", "b0", "fails"),
+    ("lead", "se", "b0", "result"),
     [
-        (0.010, 0.002, 0.05, True),  # z 5, 20% of b_0
-        (0.004, 0.001, 0.05, False),  # z 4 but only 8%: precise and small passes
-        (0.010, 0.006, 0.05, False),  # 20% but z 1.67: not significant
-        (-0.010, 0.002, 0.05, True),  # a large negative lead is misalignment too
-        (0.010, 0.0052, 0.05, False),  # z 1.92, p 0.054
-        (0.010, 0.0, 0.05, False),
-        (0.010, float("nan"), 0.05, False),
+        (0.010, 0.002, 0.05, "fail"),  # z 5, 20% of b_0
+        (0.004, 0.001, 0.05, "pass"),  # z 4 but only 8%: precise and small passes
+        (0.010, 0.006, 0.05, "pass"),  # 20% but z 1.67: not significant
+        (-0.010, 0.002, 0.05, "fail"),  # a large negative lead is misalignment too
+        (0.010, 0.0052, 0.05, "pass"),  # z 1.92, p 0.054
+        (0.010, 0.002, 0.0, "fail"),  # b_0 = 0: any significant lead fails
+        (0.001, 0.002, 0.0, "pass"),  # b_0 = 0, lead not significant
+        (0.010, 0.0, 0.05, "undefined"),
+        (0.010, float("nan"), 0.05, "undefined"),
+        (float("nan"), 0.002, 0.05, "undefined"),
+        (0.010, 0.002, float("nan"), "undefined"),
     ],
 )
-def test_alignment_fails_rule(lead, se, b0, fails):
-    assert reaction.alignment_fails(lead, se, b0) is fails
+def test_alignment_gate_rule(lead, se, b0, result):
+    assert reaction.alignment_gate(lead, se, b0) == result
+
+
+def test_season_alignment_and_undefined_not_passed():
+    assert reaction.season_alignment({}) == "not run"
+    assert reaction.season_alignment({"h": "pass", "p": "pass"}) == "pass"
+    assert reaction.season_alignment({"h": "undefined", "p": "pass"}) == "undefined"
+    assert reaction.season_alignment({"h": "undefined", "p": "fail"}) == "fail"
+    assert reaction.alignment_passed("pass")
+    for result in ("fail", "undefined", "not run"):
+        assert not reaction.alignment_passed(result)
 
 
 def test_explicit_only_drops_reply_inherited(season):

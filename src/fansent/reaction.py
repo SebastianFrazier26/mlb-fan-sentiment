@@ -15,7 +15,8 @@ surprise, at median pre-game exposure, that the talent update does not justify.
 Robustness variants (design R1-R7; descriptive, no tests) are switches on `run`: R1
 `cutoff_hour`, R2 `explicit_only`, R3 `sentiment_file`, R4 `value="xwraa"`, R5
 `min_mentions`, R6 `lead_placebo`, R7 `drop_pregame`. R6 is also a validity gate
-(`alignment_fails`; the result is `alignment` in s1_meta.csv).
+(`alignment_gate`: pass / fail / undefined per group; the season result is `alignment` in
+s1_meta.csv and every S1 row carries its group's result).
 """
 
 from __future__ import annotations
@@ -52,14 +53,37 @@ GATE_ALPHA = 0.05
 GATE_RATIO = 0.10
 
 
-def alignment_fails(lead: float, lead_se: float, b0: float) -> bool:
-    """R6 gate: a group fails fan-day alignment if its lead slope rejects at GATE_ALPHA and is
-    larger in size than GATE_RATIO of the same-day reaction b_0. Sizes are absolute, so a
-    strong negative lead fails too; an undefined test (se 0 or NaN) does not fail."""
-    if not np.isfinite(lead_se) or lead_se <= 0:
-        return False
+GATE_PASS, GATE_FAIL, GATE_UNDEFINED, GATE_NOT_RUN = "pass", "fail", "undefined", "not run"
+# OWNER RULING PENDING (review of PR #21, 2026-12-21): does an "undefined" gate (the lead test
+# could not be computed) count as passed for confirmation? Until the owner rules it does not.
+# This flag is the only place the ruling goes.
+UNDEFINED_GATE_COUNTS_AS_PASS = False
+
+
+def alignment_gate(lead: float, lead_se: float, b0: float) -> str:
+    """R6 gate for one group: "fail" if its lead slope rejects at GATE_ALPHA and is larger in
+    size than GATE_RATIO of the same-day reaction b_0 (sizes absolute, so a strong negative
+    lead fails too; with b_0 = 0 any significant lead fails), "pass" otherwise, "undefined"
+    when the test cannot be computed (lead, its SE or b_0 not finite, or SE <= 0)."""
+    if not np.isfinite([lead, lead_se, b0]).all() or lead_se <= 0:
+        return GATE_UNDEFINED
     p = 2 * norm.sf(abs(lead / lead_se))
-    return bool(p < GATE_ALPHA and abs(lead) > GATE_RATIO * abs(b0))
+    return GATE_FAIL if p < GATE_ALPHA and abs(lead) > GATE_RATIO * abs(b0) else GATE_PASS
+
+
+def season_alignment(gates: dict[str, str]) -> str:
+    """A season fails if either group fails; otherwise it is undefined if either is."""
+    if not gates:
+        return GATE_NOT_RUN
+    for result in (GATE_FAIL, GATE_UNDEFINED):
+        if result in gates.values():
+            return result
+    return GATE_PASS
+
+
+def alignment_passed(result: str) -> bool:
+    """Whether S1 results under this gate result may count toward confirmation."""
+    return result == GATE_PASS or (result == GATE_UNDEFINED and UNDEFINED_GATE_COUNTS_AS_PASS)
 
 
 def require_open_season(season: int, prereg: Path | None) -> None:
@@ -417,7 +441,7 @@ def run(
     out_dir = out_dir or data_dir / "runs" / f"{dt.datetime.now(dt.UTC).date()}-react"
     out_dir.mkdir(parents=True, exist_ok=True)
     rows, coef_tables = [], []
-    gate: dict[str, bool] = {}
+    gate: dict[str, str] = {}
 
     def add(aid: str, label: str, est: float, se: float, n_obs: int, extra: dict | None = None):
         z = est / se if se > 0 else float("nan")
@@ -445,8 +469,7 @@ def run(
             coef_tables.append(lead.table().assign(analysis=f"R6-{grp}"))
             f1 = lead.names.index("vz_f1")
             est, se, b0_est = float(lead.coef[f1]), float(lead.se[f1]), float(res.coef[b0])
-            fails = alignment_fails(est, se, b0_est)
-            gate[grp] = fails
+            gate[grp] = alignment_gate(est, se, b0_est)
             add(
                 "R6",
                 f"{grp} lead b_-1",
@@ -456,7 +479,7 @@ def run(
                 {
                     "b_0": b0_est,
                     "lead_share": est / b0_est if b0_est else np.nan,
-                    "gate_fail": fails,
+                    "gate": gate[grp],
                 },
             )
         add(aid, f"{grp} b_0", float(res.coef[b0]), float(res.se[b0]), res.n_obs)
@@ -527,6 +550,12 @@ def run(
         q, h, dropped = correct(p)
         res_df.loc[idx, "q_bh"], res_df.loc[idx, "p_holm"] = q, h
         res_df.loc[idx, "tests_dropped"] = dropped
+    tested_rows = res_df["family"] != "R6"
+    row_group = res_df["label"].str.extract("(hitting|pitching)", expand=False)
+    res_df["alignment"] = np.where(
+        tested_rows, row_group.map(gate).fillna(GATE_NOT_RUN), res_df.get("gate", np.nan)
+    )
+    res_df["alignment_passed"] = res_df["alignment"].map(alignment_passed)
     res_df.to_csv(out_dir / "s1_results.csv", index=False)
     pd.concat(coef_tables).to_csv(out_dir / "s1_coefficients.csv", index=False)
     hyper_rows = [
@@ -544,7 +573,8 @@ def run(
         "value": variant.value,
         "min_mentions": variant.min_mentions,
         "lead_placebo": variant.lead_placebo,
-        "alignment": ("fail" if any(gate.values()) else "pass") if gate else "not run",
+        "alignment": season_alignment(gate),
+        "alignment_passed": alignment_passed(season_alignment(gate)),
         "n_boot": n_boot,
         "seed": seed,
         "day_rows": len(panel),
