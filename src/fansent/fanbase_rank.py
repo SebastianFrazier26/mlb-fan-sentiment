@@ -255,7 +255,7 @@ def run(
     from pathlib import Path
 
     from . import reaction, skill_luck
-    from .multitest import benjamini_hochberg, holm
+    from .multitest import correct
 
     reaction.require_open_season(season, prereg)
     data_dir = Path(data_dir)
@@ -324,8 +324,7 @@ def run(
     rel = split_half_reliability(ment[ment["fanbase"] != reaction.LEAGUE_FANBASE], seed)
     res = pd.DataFrame(tests)
     res["family"] = "F3"
-    res["q_bh"] = benjamini_hochberg(res["p_perm"].to_numpy())
-    res["p_holm"] = holm(res["p_perm"].to_numpy())
+    res["q_bh"], res["p_holm"], res["tests_dropped"] = correct(res["p_perm"].to_numpy())
     common = sorted(set(theta["dL"].columns) & set(theta["OI"].columns))
     c = score_draws({k: theta[k][common].to_numpy() for k in SCORE_WEIGHTS})
     ranks = rank_summary(c, common, higher_better=True).assign(index="knows_ball")

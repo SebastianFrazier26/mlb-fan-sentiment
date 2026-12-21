@@ -123,7 +123,7 @@ def run(data_dir, season: int, prereg, s1_dir, s2_dir, out_dir, n_boot: int = 99
     from pathlib import Path
 
     from . import reaction, skill_luck
-    from .multitest import benjamini_hochberg, holm
+    from .multitest import correct
 
     reaction.require_open_season(season, prereg)
     data_dir, out_dir = Path(data_dir), Path(out_dir)
@@ -167,7 +167,6 @@ def run(data_dir, season: int, prereg, s1_dir, s2_dir, out_dir, n_boot: int = 99
     res = pd.DataFrame(rows)
     res["p"] = [p_two_sided(e, s) for e, s in zip(res["estimate"], res["se"], strict=True)]
     res["family"] = "F4"
-    res["q_bh"] = benjamini_hochberg(res["p"].to_numpy())
-    res["p_holm"] = holm(res["p"].to_numpy())
+    res["q_bh"], res["p_holm"], res["tests_dropped"] = correct(res["p"].to_numpy())
     res.to_csv(out_dir / "s4_results.csv", index=False)
     return res

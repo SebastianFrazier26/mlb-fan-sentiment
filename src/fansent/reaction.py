@@ -29,7 +29,7 @@ import pandas as pd
 from scipy.stats import norm
 
 from . import daypanel as dp
-from .multitest import benjamini_hochberg, holm
+from .multitest import correct
 from .panel import load_fanbase_teams, load_team_subreddits
 from .schedule import SCHEDULE_FILE
 from .util import (
@@ -474,11 +474,13 @@ def run(
     res_df.loc[res_df["analysis"] == "R6", "family"] = "R6"
     res_df["q_bh"] = np.nan
     res_df["p_holm"] = np.nan
+    res_df["tests_dropped"] = 0
     tested = res_df[res_df["family"] != "R6"]
     for idx in tested.groupby("family").groups.values():
         p = res_df.loc[idx, "p_test"].to_numpy(float)
-        res_df.loc[idx, "q_bh"] = benjamini_hochberg(p)
-        res_df.loc[idx, "p_holm"] = holm(p)
+        q, h, dropped = correct(p)
+        res_df.loc[idx, "q_bh"], res_df.loc[idx, "p_holm"] = q, h
+        res_df.loc[idx, "tests_dropped"] = dropped
     res_df.to_csv(out_dir / "s1_results.csv", index=False)
     pd.concat(coef_tables).to_csv(out_dir / "s1_coefficients.csv", index=False)
     hyper_rows = [
