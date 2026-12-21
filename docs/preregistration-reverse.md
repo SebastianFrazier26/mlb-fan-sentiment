@@ -1,6 +1,7 @@
 # Pre-registration: how fans react to performance (reverse-direction study)
 
-Status: DRAFT (2026-12-17). Not frozen, not approved. No confirmatory analysis may run.
+Status: DRAFT (2026-12-17; owner rulings of 2026-12-20 folded in 2026-12-21). Not frozen, not
+approved. No confirmatory analysis may run.
 
 This file fixes the confirmatory tests of the reverse-direction study before any backfilled
 season's sentiment is looked at. The design it implements is
@@ -23,6 +24,17 @@ sentiment follows results. This study measures that reaction and asks whether fa
 proportion to what a game says about a player's talent, and more to skill than to luck.
 2026 has been looked at many times and is exploratory. The backfilled seasons are the test.
 
+## Expected outcomes, stated up front
+
+- **Fanbase ranking (S3): we expect no difference.** In 2026 the heterogeneity tests gave
+  p = 0.84 (dL) and p = 0.95 (OI), and the power table below puts the chance of passing in
+  all three seasons near zero unless fanbases differ far more than 2026 suggests. The ranking
+  stays registered (owner decision 2026-12-20) so the question gets a clean answer, and
+  "no detectable difference between fanbases" is the expected, publishable result.
+- **Were the fans right? (A23): we expect no.** In 2026, first-half sentiment tracked
+  first-half performance and said nothing about the second half once the first half is known.
+- **Reaction (A1-A3) and team-sub hitter overreaction (A4): we expect them to replicate.**
+
 ## What has already been seen
 
 Everything below was known when this draft was written. Nothing else was.
@@ -35,8 +47,8 @@ Everything below was known when this draft was written. Nothing else was.
    units with at least 20 first-half mentions and at least 100 PA or 80 batters faced in each
    half. Team subs: r(sentiment, first-half performance) = +0.46 hitters, +0.36 pitchers;
    r(sentiment, second-half performance) = -0.03 [-0.16, +0.11] hitters, +0.02
-   [-0.10, +0.12] pitchers (player-block bootstrap). It motivated open point O3. It was
-   chosen after seeing 2026 and is not part of the registered tests unless O3 adds it.
+   [-0.10, +0.12] pitchers (player-block bootstrap). It motivated A23. It was
+   chosen after seeing 2026. The owner added it on 2026-12-20 as the secondary test A23.
 3. **Alias-discovery samples of backfilled text (disclosed deviation, design item 3a).**
    One seeded draw per season, 2,000 comment bodies each, subreddit and body only:
 
@@ -58,15 +70,20 @@ Everything below was known when this draft was written. Nothing else was.
    comments per subreddit-day, matched mentions, relevance-kept mentions, and the panel
    counts in "Counts" below. They were produced by `fansent qa-counts`, which builds the
    analysis panel from mention keys and the relevance flag and never opens `sentiment.csv`.
-5. **Not seen:** any backfilled sentiment score, any summary or plot of one, any join of
+5. **2026 runs made on 2026-12-21, after the owner's rulings** (2026 only, exploratory):
+   A23 as coded (`fansent accuracy`) and the robustness runs R2, R4, R5 and R6
+   (`fansent react` switches), with results under "Robustness" below. The base S1 run was
+   repeated with the new code and matched the 2026-11-23 run to every printed digit.
+6. **Not seen:** any backfilled sentiment score, any summary or plot of one, any join of
    backfilled sentiment to performance. `sentiment.csv` for 2024 and 2025 exists on disk
    (scored 2026-12-17 with the frozen models) and has only been hashed as bytes.
 
 ## Data
 
-- **Seasons.** Confirmatory: 2023, 2024, 2025 regular seasons (owner decision). On disk and
-  scored: 2024 and 2025. **2023 is not collected** (4 of 33 subreddits; the pull stopped
-  when the machine shut down on 2026-11-27). See O1.
+- **Seasons.** Confirmatory: 2023, 2024, 2025 regular seasons, each on its own (owner
+  decision 2026-11-23, confirmed 2026-12-20). On disk and scored: 2024 and 2025. **2023 is
+  being collected:** the pull stopped when the machine shut down on 2026-11-27 (4 of 33
+  subreddits done) and was restarted on 2026-12-21. See O1.
 - **Windows** (MLB `seasons` endpoint): 2023-03-30 to 10-02, 2024-03-20 to 09-30,
   2025-03-18 to 09-28. Regular-season games only (`gameType` R).
 - **Fanbases.** The 30 team fanbases (own-team rule by week from `player_teams.csv`;
@@ -85,8 +102,12 @@ Everything below was known when this draft was written. Nothing else was.
 - **Small forums, kept as they are.** Five 2024 subreddits are much smaller than in 2026
   (r/Mets 0.26x, r/whitesox 0.32x, r/redsox 0.40x, r/miamimarlins 0.42x, and
   r/SacramentoAthletics above). Day-level counts show no gaps: no empty days and at most 3
-  days under a tenth of the forum's median day. They are treated as genuinely smaller
-  forums. A uniform undercount by the archive cannot be excluded from the files alone (O5).
+  days under a tenth of the forum's median day. Checked against the archive's own monthly
+  comment counts (Arctic Shift `time_series`, 2026-12-21): for April to September 2024 the
+  collected files hold exactly the archive's count in every one of these subreddits, and
+  the archive shows the same small size in 2023 (table in O5). So nothing was missed in
+  collection; the forums were small. An undercount inside the archive itself cannot be
+  ruled out from the archive alone (O5).
 
 ### Counts (2024, 2025; 2026 for reference)
 
@@ -125,7 +146,7 @@ Everything below was known when this draft was written. Nothing else was.
 | Matcher | private collector commit `3ac6087` (matching code as of `5f384a8`) |
 | Scoring code | this repo, `sentiment.py` and `classifier/` unchanged since `de21c31` |
 | Analysis code | this repo, commit **to be filled at freeze** |
-| Bootstrap and permutation | B = 999 for every bootstrap and permutation, seed 0 (see "Deviations", D1) |
+| Bootstrap and permutation | B = 999 for every bootstrap and permutation, seed 0 (owner decision 2026-12-20; the code default since 2026-12-21; see D1) |
 
 Data manifest (bytes, newline count and sha256 of each file; `fansent qa-counts --manifest`):
 
@@ -190,16 +211,60 @@ confirmed only if the sign is the same in every season.
 | F5 | A19 | S5 x rookie, hitters; pitchers | interaction | -0.014 (-3.3); -0.000 (-0.1) | -; none |
 | F6 trades | A21 | S6 honeymoon gap | gap | 0.024 (2.7) | + |
 | F6 | A22 | S6 early-slope gap | gap | -0.015 (-5.1) | - |
+| F7 fans right (secondary) | A23 | "Were the fans right?", team subs, hitters; pitchers | partial slope | -0.0046 (-1.9); -0.0028 (-1.2) | none |
 
 Each row with two groups is two tests. A1 and A2 each contribute two tests (b_0 and B_7).
-Family sizes: F1 10, F1s 4, F2 2, F3 2, F4 8, F5 8, F6 2.
+Family sizes: F1 10, F1s 4, F2 2, F3 2, F4 8, F5 8, F6 2, F7 2.
+
+**A23, were the fans right?** (secondary, owner decision 2026-12-20; chosen after seeing
+2026, so it is labelled secondary in every report and is its own family, which never rescues
+or sinks F1-F6). Per season, team subs, one unit per fanbase x player. Split at July 1.
+Units need at least 20 kept first-half mentions and at least 100 PA (hitters) or 80 batters
+faced (pitchers) in each half. y1, y2 = runs above average per PA or batter faced in each
+half (the S1 game values); s1 = first-half mean sentiment, z-scored within the group. The
+statistic is the OLS slope of y2 on z(s1) with y1 as a control, CR1 standard errors by
+player; positive means first-half sentiment knew something about the second half that the
+first-half numbers did not. Reported beside it, as description: the partial correlation
+and r(s1, y1), r(s1, y2), each with a 999-draw player-block bootstrap interval.
+`fansent accuracy`. In 2026: hitters partial r -0.11 [-0.22, +0.00], r(s1, y1) +0.46,
+r(s1, y2) -0.03 (279 units); pitchers partial r -0.07 [-0.18, +0.05], +0.36, +0.02 (318).
+No direction is registered; at these 2026 values the chance of a same-signed rejection in
+all three seasons is small, and "fans saw nothing beyond the numbers" is the expected
+result.
 
 The component slopes (A8) and the shrunk per-fanbase indices, ranks and tiers (A11) are run
-and reported as description, as are the robustness runs that exist in the code: R1 (fan-day
-cutoff 04:00 and 06:00, `--cutoff-hour`) and R7 (drop comments before first pitch,
-`--drop-pregame`). They carry no confirmatory weight. The design also lists R2-R5 (explicit
-mentions only, VADER, xwRAA as the value, minimum mentions 2 and 5) and the lead placebo
-R6; none of these is implemented yet (O6).
+and reported as description, as are the robustness runs. They carry no confirmatory weight
+(R6 may become a validity gate, O6).
+
+### Robustness (S1, every season, description only)
+
+All are switches on `fansent react`, built 2026-12-21 (R1 and R7 earlier):
+
+| ID | What changes | Switch |
+|---|---|---|
+| R1 | fan-day starts at 04:00 or 06:00 local | `--cutoff-hour 4`, `--cutoff-hour 6` |
+| R2 | explicit mentions only (reply-inherited dropped) | `--explicit-only` |
+| R3 | VADER instead of the classifier | `--sentiment-file <VADER-scored file>` |
+| R4 | xwRAA (Statcast expected runs) instead of wRAA as the game value; player-games with no Statcast row dropped | `--value xwraa` |
+| R5 | fan-days with at least 2 or 5 mentions | `--min-mentions 2`, `--min-mentions 5` |
+| R6 | lead placebo: the next fan-day's game added to S1a; its slope must be about 0 | `--lead-placebo` |
+| R7 | comments before the team's first pitch that fan-day dropped | `--drop-pregame` |
+
+2026 results (run 2026-12-21, no bootstrap; base: A1 hitting b_0 0.046 (z 36.1), A4 OI
+0.89 / 0.45):
+
+| Run | A1 hit b_0 (z) | A2 pitch b_0 (z) | A3 hit; pitch B_3 (z) | A4 OI hit; pitch (z of B_s) | A5 OI hit; pitch (z) |
+|---|---|---|---|---|---|
+| base | 0.046 (36.1) | 0.049 (37.5) | 17.6; 22.3 | 0.89 (5.4); 0.45 (3.5) | 1.08 (2.6); 0.96 (2.8) |
+| R2 explicit only | 0.054 (37.1) | 0.059 (40.9) | 17.3; 22.4 | 0.95 (5.8); 0.51 (4.1) | 1.00 (2.3); 0.94 (2.6) |
+| R4 xwRAA | 0.037 (25.8) | 0.044 (29.4) | 12.8; 16.7 | 1.11 (8.3); 0.42 (2.4) | 1.04 (3.6); 0.85 (2.1) |
+| R5 min 2 mentions | 0.046 (36.0) | 0.049 (37.4) | 17.6; 22.1 | 0.89 (5.4); 0.46 (3.5) | 1.19 (2.7); 1.06 (2.6) |
+| R5 min 5 mentions | 0.046 (35.7) | 0.049 (36.9) | 17.3; 21.4 | 0.91 (5.5); 0.46 (3.3) | 1.84 (3.1); 0.81 (1.9) |
+
+R6 lead slope, 2026: hitters -0.0013 (z -1.9), pitchers -0.0013 (z -0.9), against b_0 of
+0.046 and 0.049: under 3% of the same-day reaction, so 2026 comments sit on the right
+fan-day. R3 is built but has not been run: it needs a VADER-scored copy of each season's
+mentions, which does not exist yet (O6).
 
 ## Decision rules
 
@@ -208,12 +273,12 @@ R6; none of these is implemented yet (O6).
 2. **Across seasons (owner decision Q1).** A claim is **confirmed** only if its test passes
    rule 1, with the registered direction, in 2023 and in 2024 and in 2025 separately. There
    is no pooled test. A pooled three-season estimate may be shown as description. **OPEN
-   O1/O2:** this rule cannot be evaluated until 2023 exists.
+   O1:** this rule cannot be evaluated until 2023 exists.
 3. **Everything is reported** whichever way it comes out, season by season. "Not confirmed"
    means "not shown", not "absent"; the power table says how likely a true effect was to
    pass.
-4. **No validity gate is registered yet.** The design's alignment check (R6, lead
-   placebo) would be the natural one, but it has not been built or run, on 2026 or anywhere
+4. **No validity gate is registered yet.** R6 (lead placebo) is built and passed on 2026;
+   whether a failed R6 invalidates a season's S1 results, and at what threshold, is open
    (O6).
 5. **One run.** Each season is analysed once with the pinned code and inputs. A rerun is
    allowed only for a crash or a bug that makes the output wrong on its face; the reason,
@@ -311,9 +376,10 @@ Reading:
 
 ## Deviations from the design spec
 
-- **D1. Bootstrap size.** The spec says B = 999; the 2026 exploratory runs used the code
-  default of 199 for the bootstrap (permutations were 999). Confirmatory runs use
-  `--boot 999`.
+- **D1. Bootstrap size.** The spec says B = 999; the 2026 exploratory runs used the old code
+  default of 199 for the bootstrap (permutations were 999). Owner decision 2026-12-20: 999
+  everywhere. Since 2026-12-21 every reverse-study command defaults to 999.
+- **D5. A23 added after seeing 2026** (owner decision 2026-12-20), as a secondary family.
 - **D2. Alias sample** (design item 3a), described in "What has already been seen".
 - **D3. Power basis.** The spec's table took each backfill season to be the size of 2026;
   this one uses the real counts for 2024 and 2025.
@@ -336,28 +402,32 @@ Reading:
 
 ## Open points (owner)
 
-- **O1. 2023 is not collected.** The three-season rule needs it. Finishing it means
-  restarting the private collector's two Arctic Shift streams (about 1.5 to 2 days; they
-  resume from completed day files), then a 2023 alias sample, matching and scoring, the
-  protest-day exclusion list, and the 2023 rows of the counts, power and manifest tables.
-  Until then this file cannot be frozen as written.
-- **O2. Three seasons or two?** Standing decision: all of 2023, 2024, 2025. The alternative
-  is to register 2024 and 2025 only and treat 2023 as a later, separately registered
-  replication. The power tables show both.
-- **O3. Add a plain "fan accuracy" test?** Proposed, not included: per season, in team
-  subs, the partial slope of second-half runs per exposure on first-half mean sentiment
-  given first-half runs per exposure (hitters, pitchers; same floors as the 2026 check),
-  as its own secondary family. It was chosen after seeing 2026 (item 2 above).
-- **O4. Is a per-fanbase ranking still a goal?** S3 stays registered as approved. Its
-  expected outcome is "no detectable difference" (2026: dL p = 0.84, OI p = 0.95; power
-  below). Dropping the ranking as a goal would change the framing, not the tests.
-- **O5. Small 2024 forums.** Kept as genuinely small on the day-level evidence. Checking
-  them against the archive's own aggregate counts needs a network call to the data source,
-  which was not made.
-- **O6. Robustness runs R2-R6 are in the design but not in the code.** Before freezing,
-  either build them (and run them on 2026 first, as listed diagnostics) or strike them from
-  the registered description. If R6 is built, decide whether a failed lead placebo
-  invalidates a season's S1 results and at what threshold.
+Resolved 2026-12-20: three seasons stay (was O2); B = 999 (D1); A23 added as a secondary
+test (was O3); the S3 ranking stays, with "no difference" stated as the expectation (was O4).
+
+- **O1. 2023 is not collected yet.** Restarted 2026-12-21 (about two days). Then: a 2023
+  alias sample, matching and scoring, the protest-day exclusion list, and the 2023 rows of
+  the counts, power and manifest tables. If the 2023 sample adds aliases, 2024 and 2025 are
+  re-matched and re-scored with the final list. Until then this file cannot be frozen.
+- **O5. Small 2024 forums.** Archive monthly totals (Arctic Shift `time_series`, comments,
+  April 1 to September 30; fetched 2026-12-21) against what was collected:
+
+  | Subreddit | Collected 2024 | Archive 2024 | Archive 2023 | Archive 2025 | Archive 2026 |
+  |---|---|---|---|---|---|
+  | r/Mets | 35,422 | 35,422 | 26,099 | 145,013 | 141,588 |
+  | r/whitesox | 100,080 | 100,080 | 140,910 | 89,019 | 337,227 |
+  | r/redsox | 204,770 | 204,770 | 257,233 | 503,330 | 553,122 |
+  | r/miamimarlins | 24,237 | 24,237 | 53,376 | 40,493 | 62,217 |
+  | r/SacramentoAthletics | 341 | 341 | 0 | 22,994 | 19,154 |
+
+  Collected equals archive in every month. The forums were small in 2024 by the archive's
+  own count, and 2023 looks similar. Proposed: keep them as they are and close O5, stating
+  that an undercount inside the archive cannot be ruled out.
+- **O6. Robustness.** R2, R4, R5, R6 built and run on 2026 (above). Still open: (a) whether
+  R6 becomes a validity gate, and its rule (proposed: a season's S1 results are reported as
+  failed alignment if the R6 lead slope is significant at 0.05 and larger than 10% of that
+  group's b_0); (b) R3 needs a VADER scoring of every season (local compute, time not
+  measured) or is struck.
 - **O7. Public timestamp.** Pushing the freeze commit gives it one; held by the owner
   (design Q6).
 

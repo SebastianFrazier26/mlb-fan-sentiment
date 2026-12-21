@@ -117,7 +117,7 @@ def p_two_sided(est: float, se: float) -> float:
     return float(2 * norm.sf(abs(est / se))) if se > 0 else float("nan")
 
 
-def run(data_dir, season: int, prereg, s1_dir, s2_dir, out_dir, n_boot: int = 199, seed=0):
+def run(data_dir, season: int, prereg, s1_dir, s2_dir, out_dir, n_boot: int = 999, seed=0):
     """A12-A15. A14 reads the S1 run (s1_results.csv, primary OI rows); A15 reads the S2 run
     (team dL) and fits r/baseball dL here with the same bootstrap."""
     from pathlib import Path

@@ -245,7 +245,7 @@ def run(
     season: int,
     prereg=None,
     n_perm: int = 999,
-    n_boot: int = 199,
+    n_boot: int = 999,
     seed: int = 0,
     out_dir=None,
     n_lags: int = 7,

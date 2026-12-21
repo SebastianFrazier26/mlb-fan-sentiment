@@ -270,13 +270,37 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--prereg", help="Frozen pre-registration file (required off 2026)")
     p.add_argument("--lags", type=int, default=7, help="Daily lags 0..L")
     p.add_argument("--cutoff-hour", type=int, default=5, help="Local hour a fan-day starts")
-    p.add_argument("--boot", type=int, default=199, help="Player-block bootstrap draws for OI")
+    p.add_argument("--boot", type=int, default=999, help="Player-block bootstrap draws for OI")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", help="Output dir (default: <data-dir>/runs/<date>-react)")
     p.add_argument(
         "--drop-pregame",
         action="store_true",
-        help="Drop comments before the team's first pitch that fan-day (needs schedule.csv)",
+        help="R7: drop comments before the team's first pitch that fan-day (needs schedule.csv)",
+    )
+    p.add_argument(
+        "--explicit-only",
+        action="store_true",
+        help="R2: drop reply-inherited mentions (needs reddit_attribution.csv)",
+    )
+    p.add_argument(
+        "--sentiment-file",
+        default="sentiment.csv",
+        help="R3: scored file in the data dir to use instead of sentiment.csv (e.g. VADER)",
+    )
+    p.add_argument(
+        "--value",
+        choices=["wraa", "xwraa"],
+        default="wraa",
+        help="R4: game value; xwraa = Statcast expected runs (needs statcast_pa.csv)",
+    )
+    p.add_argument(
+        "--min-mentions", type=int, default=1, help="R5: drop fan-days with fewer mentions"
+    )
+    p.add_argument(
+        "--lead-placebo",
+        action="store_true",
+        help="R6: also fit S1a with the next fan-day's game added; its slope must be ~0",
     )
 
     p = sub.add_parser(
@@ -284,7 +308,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     p.add_argument("--season", type=int, default=2026)
     p.add_argument("--prereg", help="Frozen pre-registration file (required off 2026)")
-    p.add_argument("--boot", type=int, default=199)
+    p.add_argument("--boot", type=int, default=999)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", help="Output dir (default: <data-dir>/runs/<date>-skill-luck)")
 
@@ -294,7 +318,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--season", type=int, default=2026)
     p.add_argument("--prereg", help="Frozen pre-registration file (required off 2026)")
     p.add_argument("--perm", type=int, default=999, help="Permutations per heterogeneity test")
-    p.add_argument("--boot", type=int, default=199, help="Bootstrap draws for per-fanbase SEs")
+    p.add_argument("--boot", type=int, default=999, help="Bootstrap draws for per-fanbase SEs")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", help="Output dir (default: <data-dir>/runs/<date>-fanbases)")
 
@@ -310,7 +334,18 @@ def main(argv: list[str] | None = None) -> None:
         if name == "homers":
             p.add_argument("--s1-dir", required=True, help="fansent react output dir")
             p.add_argument("--s2-dir", required=True, help="fansent skill-luck output dir")
-            p.add_argument("--boot", type=int, default=199)
+            p.add_argument("--boot", type=int, default=999)
+
+    p = sub.add_parser(
+        "accuracy",
+        help="Were the fans right? First-half sentiment vs second-half performance given "
+        "first-half performance (secondary test, team subs)",
+    )
+    p.add_argument("--season", type=int, default=2026)
+    p.add_argument("--prereg", help="Frozen pre-registration file (required off 2026)")
+    p.add_argument("--boot", type=int, default=999)
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--out", help="Output dir (default: <data-dir>/runs/<date>-accuracy)")
 
     p = sub.add_parser(
         "qa-counts",
@@ -582,6 +617,13 @@ def main(argv: list[str] | None = None) -> None:
             args.seed,
             Path(args.out) if args.out else None,
             args.drop_pregame,
+            reaction.Variant(
+                explicit_only=args.explicit_only,
+                sentiment_file=args.sentiment_file,
+                value=args.value,
+                min_mentions=args.min_mentions,
+                lead_placebo=args.lead_placebo,
+            ),
         )
         print(res.to_string(index=False))
     elif args.command == "skill-luck":
@@ -620,6 +662,18 @@ def main(argv: list[str] | None = None) -> None:
             )
         else:
             res = mod.run(data_dir, args.season, prereg, args.out)
+        print(res.to_string(index=False))
+    elif args.command == "accuracy":
+        from . import accuracy
+
+        res = accuracy.run(
+            data_dir,
+            args.season,
+            Path(args.prereg) if args.prereg else None,
+            args.boot,
+            args.seed,
+            Path(args.out) if args.out else None,
+        )
         print(res.to_string(index=False))
     elif args.command == "qa-counts":
         from . import backfill_qa

@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-21
+
+- `fansent accuracy`: "were the fans right?", a secondary test of the reverse-direction
+  study (A23, owner decision 2026-12-20). First-half sentiment against second-half
+  performance given first-half performance, team subs, hitters and pitchers.
+- `fansent react` robustness switches: `--explicit-only` (R2), `--sentiment-file` (R3),
+  `--value xwraa` (R4), `--min-mentions` (R5), `--lead-placebo` (R6). The registered run is
+  unchanged (2026 numbers reproduced exactly).
+- Every reverse-study bootstrap now defaults to 999 draws (was 199).
+- `docs/preregistration-reverse.md` (still DRAFT): owner rulings folded in (three seasons,
+  999 draws, ranking kept with "no difference" expected, A23 added), 2026 robustness results,
+  archive check of the small 2024 forums.
+
 ## 2026-12-17
 
 - `fansent qa-counts`: counts-only QA of a season data dir (kept mentions, player-days,

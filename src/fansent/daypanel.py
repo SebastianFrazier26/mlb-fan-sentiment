@@ -144,6 +144,25 @@ def game_values(games: pd.DataFrame) -> pd.DataFrame:
     return out[out["n"] > 0].reset_index(drop=True)
 
 
+def game_xvalues(games: pd.DataFrame, sc_daily: pd.DataFrame) -> pd.DataFrame:
+    """Robustness R4: replace `v` with xwRAA, runs above average from Statcast expected wOBA
+    (hitters; pitchers against, sign flipped so positive is good). sc_daily is
+    `skill_luck.statcast_daily`. Player-games with no Statcast plate appearance are dropped:
+    xwRAA is undefined there, and zero would read as an exactly average game."""
+    sc = sc_daily.assign(player_id=sc_daily["player_id"].astype(str))
+    sc = sc[sc["w_den"] > 0]
+    out = games.merge(
+        sc[["player_id", "group", "date", "xw_num", "w_den"]],
+        on=["player_id", "group", "date"],
+        how="inner",
+    )
+    bat = sc[sc["group"] == "hitting"]
+    lg_xwoba = bat["xw_num"].sum() / bat["w_den"].sum()
+    above = (out["xw_num"] - lg_xwoba * out["w_den"]) / WOBA_SCALE
+    out["v"] = np.where(out["group"] == "hitting", above, -above)
+    return out.drop(columns=["xw_num", "w_den"]).reset_index(drop=True)
+
+
 @dataclass(frozen=True)
 class EBHyper:
     m: float  # prior mean talent, runs per exposure
@@ -278,19 +297,22 @@ def mention_days(
 
 
 def daily_lags(
-    games: pd.DataFrame, days: pd.DataFrame, cols: list[str], n_lags: int
+    games: pd.DataFrame, days: pd.DataFrame, cols: list[str], n_lags: int, n_leads: int = 0
 ) -> pd.DataFrame:
     """Attach `{col}_l{l}` (value of the player's game on fan_day - l, 0 if no game) and
-    `played_l{l}` for l = 0..n_lags to each row of `days` (player_id, fan_day)."""
+    `played_l{l}` for l = 0..n_lags to each row of `days` (player_id, fan_day); n_leads adds
+    `{col}_f{l}` and `played_f{l}`, the game on fan_day + l, for l = 1..n_leads."""
     g = games[["player_id", "date", *cols]].rename(columns={"date": "fan_day"})
     out = days.copy()
-    for lag in range(n_lags + 1):
-        shifted = g.assign(fan_day=g["fan_day"] + pd.Timedelta(days=lag))
-        shifted = shifted.rename(columns={c: f"{c}_l{lag}" for c in cols})
-        shifted[f"played_l{lag}"] = 1.0
+    shifts = [(f"l{lag}", lag) for lag in range(n_lags + 1)]
+    shifts += [(f"f{lead}", -lead) for lead in range(1, n_leads + 1)]
+    for tag, off in shifts:
+        shifted = g.assign(fan_day=g["fan_day"] + pd.Timedelta(days=off))
+        shifted = shifted.rename(columns={c: f"{c}_{tag}" for c in cols})
+        shifted[f"played_{tag}"] = 1.0
         out = out.merge(shifted, on=["player_id", "fan_day"], how="left")
-    fill = [f"{c}_l{lag}" for c in cols for lag in range(n_lags + 1)]
-    fill += [f"played_l{lag}" for lag in range(n_lags + 1)]
+    fill = [f"{c}_{tag}" for c in cols for tag, _ in shifts]
+    fill += [f"played_{tag}" for tag, _ in shifts]
     out[fill] = out[fill].fillna(0.0)
     return out
 

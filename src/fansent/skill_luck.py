@@ -334,7 +334,7 @@ def run(
     data_dir: Path,
     season: int,
     prereg: Path | None,
-    n_boot: int = 199,
+    n_boot: int = 999,
     seed: int = 0,
     out_dir: Path | None = None,
     min_mentions: int = 3,

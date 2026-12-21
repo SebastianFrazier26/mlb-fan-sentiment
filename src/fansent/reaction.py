@@ -11,6 +11,10 @@ S1c overreaction: sentiment on the player's EB talent update `u` and raw surpris
 0..L. A fan tracking expected future value responds only through u, so B_s = sum of the s
 lags is 0. OI = B_s / (B_s + B_u / (N_med + k)) is the share of the response to a one-run
 surprise, at median pre-game exposure, that the talent update does not justify.
+
+Robustness variants (design R1-R7; descriptive, no tests) are switches on `run`: R1
+`cutoff_hour`, R2 `explicit_only`, R3 `sentiment_file`, R4 `value="xwraa"`, R5
+`min_mentions`, R6 `lead_placebo`, R7 `drop_pregame`.
 """
 
 from __future__ import annotations
@@ -30,6 +34,7 @@ from .schedule import SCHEDULE_FILE
 from .util import (
     PLAYER_TEAMS_FILE,
     PLAYERS_FILE,
+    REDDIT_ATTRIBUTION_FILE,
     RELEVANCE_FILE,
     SENTIMENT_FILE,
     TEXTS_FILE,
@@ -38,6 +43,9 @@ from .util import (
 EXPLORATORY_SEASON = 2026
 FROZEN_MARK = "Status: FROZEN"
 LEAGUE_FANBASE = "baseball"
+# Owner decision 2026-12-20: 999 for every bootstrap and permutation in the reverse study.
+REGISTERED_DRAWS = 999
+VALUES = ("wraa", "xwraa")
 
 
 def require_open_season(season: int, prereg: Path | None) -> None:
@@ -134,9 +142,15 @@ def _dow(days: pd.Series) -> np.ndarray:
     return np.stack([(d == k).astype(float) for k in range(1, 7)], axis=1)
 
 
-def fit_daily_dl(panel: pd.DataFrame, n_lags: int, value: str = "vz") -> WLSResult:
-    """S1a: y_{j,d} on value lags 0..L, played-flags 0..L and day of week."""
+def fit_daily_dl(
+    panel: pd.DataFrame, n_lags: int, value: str = "vz", lead: bool = False
+) -> WLSResult:
+    """S1a: y_{j,d} on value lags 0..L, played-flags 0..L and day of week. lead adds the next
+    fan-day's game (`{value}_f1`, `played_f1`): the R6 placebo, whose slope must be ~0 if
+    comments are placed on the right fan-day."""
     cols = _lag_names([value], n_lags) + [f"played_l{lag}" for lag in range(n_lags + 1)]
+    if lead:
+        cols += [f"{value}_f1", "played_f1"]
     X = np.column_stack([panel[cols].to_numpy(float), _dow(panel["fan_day"])])
     names = cols + [f"dow{k}" for k in range(1, 7)]
     return within_wls(
@@ -217,9 +231,14 @@ def block_bootstrap_oi(
     return out
 
 
-def load_inputs(data_dir: Path) -> dict[str, pd.DataFrame]:
+def load_inputs(
+    data_dir: Path, sentiment_file: str = SENTIMENT_FILE, explicit_only: bool = False
+) -> dict[str, pd.DataFrame]:
+    """Kept Reddit mentions with timestamps, plus players and weekly rosters. sentiment_file
+    swaps the scorer (R3: a VADER-scored file); explicit_only drops reply-inherited mentions
+    (R2), keeping only rows the attribution sidecar marks `explicit`."""
     sent = pd.read_csv(
-        data_dir / SENTIMENT_FILE,
+        data_dir / sentiment_file,
         usecols=["text_id", "source", "subreddit", "player_id", "compound"],
         dtype={"text_id": str, "player_id": str},
     )
@@ -239,6 +258,14 @@ def load_inputs(data_dir: Path) -> dict[str, pd.DataFrame]:
         dtype={"text_id": str, "player_id": str},
     ).drop_duplicates(["text_id", "player_id"])
     mentions = sent.merge(ts, on=["text_id", "player_id"], how="inner")
+    if explicit_only:
+        attr = pd.read_csv(
+            data_dir / REDDIT_ATTRIBUTION_FILE,
+            usecols=["text_id", "player_id", "attribution"],
+            dtype={"text_id": str, "player_id": str},
+        ).drop_duplicates(["text_id", "player_id"])
+        attr = attr[attr["attribution"] == "explicit"].drop(columns="attribution")
+        mentions = mentions.merge(attr, on=["text_id", "player_id"], how="inner")
     return {
         "mentions": mentions,
         "players": pd.read_csv(data_dir / PLAYERS_FILE, dtype={"player_id": str}),
@@ -246,12 +273,39 @@ def load_inputs(data_dir: Path) -> dict[str, pd.DataFrame]:
     }
 
 
+@dataclass(frozen=True)
+class Variant:
+    """Robustness switches; the default is the registered specification."""
+
+    explicit_only: bool = False
+    sentiment_file: str = SENTIMENT_FILE
+    value: str = "wraa"
+    min_mentions: int = 1
+    lead_placebo: bool = False
+
+
+REGISTERED = Variant()
+
+
 def build(
-    data_dir: Path, season: int, n_lags: int, cutoff_hour: int, drop_pregame: bool = False
+    data_dir: Path,
+    season: int,
+    n_lags: int,
+    cutoff_hour: int,
+    drop_pregame: bool = False,
+    variant: Variant = REGISTERED,
 ) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, dp.EBHyper], dict[str, float]]:
     """(day panel, week panel, EB hyperparameters and median pre-game exposure per group)."""
-    inp = load_inputs(data_dir)
+    if variant.value not in VALUES:
+        raise ValueError(f"value must be one of {VALUES}, got {variant.value!r}")
+    inp = load_inputs(data_dir, variant.sentiment_file, variant.explicit_only)
     games = dp.game_values(dp.read_game_logs(data_dir / "raw" / "mlb" / "gamelogs" / str(season)))
+    if variant.value == "xwraa":
+        # Imported here: skill_luck imports this module.
+        from .skill_luck import STATCAST_FILE, statcast_daily
+
+        sc = pd.read_csv(data_dir / STATCAST_FILE, dtype={"batter": str, "pitcher": str})
+        games = dp.game_xvalues(games, statcast_daily(sc))
     group = dp.player_group(inp["players"])
     games = games[games["group"] == games["player_id"].map(group)]
     hypers, parts = {}, []
@@ -274,8 +328,10 @@ def build(
         pitch_times=pitch_times,
     )
     days["group"] = days["player_id"].map(group)
-    days = days[days["group"].notna()]
-    panel = dp.daily_lags(games, days, ["vz", "u", "s", "team_win"], n_lags)
+    days = days[days["group"].notna() & (days["n_mentions"] >= variant.min_mentions)]
+    panel = dp.daily_lags(
+        games, days, ["vz", "u", "s", "team_win"], n_lags, n_leads=int(variant.lead_placebo)
+    )
     panel["unit"] = panel["fanbase"] + "|" + panel["player_id"]
     wk = dp.weekly(days, games, ["vz"], 3)
     wk["group"] = wk["player_id"].map(group)
@@ -290,13 +346,14 @@ def run(
     prereg: Path | None = None,
     n_lags: int = 7,
     cutoff_hour: int = 5,
-    n_boot: int = 199,
+    n_boot: int = REGISTERED_DRAWS,
     seed: int = 0,
     out_dir: Path | None = None,
     drop_pregame: bool = False,
+    variant: Variant = REGISTERED,
 ) -> pd.DataFrame:
     require_open_season(season, prereg)
-    panel, wk, hypers, n_med = build(data_dir, season, n_lags, cutoff_hour, drop_pregame)
+    panel, wk, hypers, n_med = build(data_dir, season, n_lags, cutoff_hour, drop_pregame, variant)
     out_dir = out_dir or data_dir / "runs" / f"{dt.datetime.now(dt.UTC).date()}-react"
     out_dir.mkdir(parents=True, exist_ok=True)
     rows, coef_tables = [], []
@@ -321,6 +378,11 @@ def run(
         sub = panel[team & (panel["group"] == grp)]
         res = fit_daily_dl(sub, n_lags)
         coef_tables.append(res.table().assign(analysis=aid))
+        if variant.lead_placebo:
+            lead = fit_daily_dl(sub, n_lags, lead=True)
+            coef_tables.append(lead.table().assign(analysis=f"R6-{grp}"))
+            f1 = lead.names.index("vz_f1")
+            add("R6", f"{grp} lead b_-1", float(lead.coef[f1]), float(lead.se[f1]), lead.n_obs)
         b0 = res.names.index("vz_l0")
         add(aid, f"{grp} b_0", float(res.coef[b0]), float(res.se[b0]), res.n_obs)
         add(
@@ -380,9 +442,11 @@ def run(
     # Uncontrolled OI rows are the secondary analysis: their own BH family, so they neither
     # dilute nor borrow from the primary F1 tests.
     res_df["family"] = np.where(res_df["analysis"].str.endswith("u"), "F1s", "F1")
+    res_df.loc[res_df["analysis"] == "R6", "family"] = "R6"
     res_df["q_bh"] = np.nan
     res_df["p_holm"] = np.nan
-    for idx in res_df.groupby("family").groups.values():
+    tested = res_df[res_df["family"] != "R6"]
+    for idx in tested.groupby("family").groups.values():
         p = res_df.loc[idx, "p_test"].to_numpy(float)
         res_df.loc[idx, "q_bh"] = benjamini_hochberg(p)
         res_df.loc[idx, "p_holm"] = holm(p)
@@ -398,6 +462,11 @@ def run(
         "n_lags": n_lags,
         "cutoff_hour": cutoff_hour,
         "drop_pregame": drop_pregame,
+        "explicit_only": variant.explicit_only,
+        "sentiment_file": variant.sentiment_file,
+        "value": variant.value,
+        "min_mentions": variant.min_mentions,
+        "lead_placebo": variant.lead_placebo,
         "n_boot": n_boot,
         "seed": seed,
         "day_rows": len(panel),
