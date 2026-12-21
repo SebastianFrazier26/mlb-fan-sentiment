@@ -55,10 +55,6 @@ GATE_RATIO = 0.10
 
 
 GATE_PASS, GATE_FAIL, GATE_UNDEFINED, GATE_NOT_RUN = "pass", "fail", "undefined", "not run"
-# OWNER RULING PENDING (review of PR #21, 2026-12-21): does an "undefined" gate (the lead test
-# could not be computed) count as passed for confirmation? Until the owner rules it does not.
-# This flag is the only place the ruling goes.
-UNDEFINED_GATE_COUNTS_AS_PASS = False
 
 
 def alignment_gate(lead: float, lead_se: float, b0: float) -> str:
@@ -97,7 +93,7 @@ def mark_alignment(res: pd.DataFrame, gate: dict[str, str]) -> pd.DataFrame:
 
 def alignment_passed(result: str) -> bool:
     """Whether S1 results under this gate result may count toward confirmation."""
-    return result == GATE_PASS or (result == GATE_UNDEFINED and UNDEFINED_GATE_COUNTS_AS_PASS)
+    return result == GATE_PASS
 
 
 def require_open_season(season: int, prereg: Path | None) -> None:

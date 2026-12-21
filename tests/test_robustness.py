@@ -229,6 +229,8 @@ def test_season_alignment_and_undefined_not_passed():
     assert reaction.alignment_passed("pass")
     for result in ("fail", "undefined", "not run"):
         assert not reaction.alignment_passed(result)
+    # Settled by the owner 2026-12-21: no switch left that could make undefined pass.
+    assert not hasattr(reaction, "UNDEFINED_GATE_COUNTS_AS_PASS")
 
 
 def test_explicit_only_drops_reply_inherited(season):

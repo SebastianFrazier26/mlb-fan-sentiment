@@ -312,12 +312,11 @@ to read an A5 result cautiously. Uncontrolled OI (A4u; A5u), VADER: 0.93 (4.2), 
    "failed alignment"; they do not count toward confirmation under rule 2. If a group's
    lead test cannot be computed (its SE is 0 or not finite, or the lead or b_0 is not
    finite) the gate is **undefined** for that group, and the season is undefined unless the
-   other group fails. **OPEN O8:** whether undefined counts as passed; until the owner
-   rules, the code treats it as not passed. Code: `fansent react --lead-placebo`
-   (`reaction.alignment_gate`; the season's `alignment` and `alignment_passed` in
-   `s1_meta.csv` and on every S1 row of `s1_results.csv`, the row's own group result in
-   `group_gate`; the ruling goes in
-   `reaction.UNDEFINED_GATE_COUNTS_AS_PASS`). With b_0 = 0 any significant lead fails.
+   other group fails. An undefined season counts as not passed, like a failed one (owner
+   ruling 2026-12-21, O8). Code: `fansent react --lead-placebo` (`reaction.alignment_gate`;
+   the season's `alignment` and `alignment_passed` in `s1_meta.csv` and on every S1 row of
+   `s1_results.csv`, the row's own group result in `group_gate`). With b_0 = 0 any
+   significant lead fails.
    Agent reading, for the owner to correct: the comparison is in absolute
    size, so a large significant negative lead fails too; "failed alignment" applies to the
    S1 tests (F1, F1s) that are built on the fan-day panel.
@@ -471,10 +470,9 @@ Resolved 2026-12-21: O5 and O6 (below, kept for the record).
   `uv run fansent --data-dir data/seasons/2023 score-vader`.
 - **O7. Public timestamp.** Pushing the freeze commit gives it one; held by the owner
   (design Q6).
-- **O8. Undefined alignment gate (raised by the PR #21 review, 2026-12-21).** When the R6
-  lead test cannot be computed in a group (decision rule 4), is the gate passed, failed, or
-  is the season reported as "alignment not established"? The code records "undefined" and
-  for now treats it as not passed.
+- **O8 (closed 2026-12-21, owner: follow the recommendation). Undefined alignment gate.**
+  When the R6 lead test cannot be computed in a group, the gate is "undefined" and the
+  season counts as not passed (decision rule 4).
 
 ## Anything not specified here
 
