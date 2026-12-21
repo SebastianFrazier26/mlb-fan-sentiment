@@ -293,12 +293,13 @@ def boot_summary(draws) -> tuple[float, float, float, int]:
 
 
 def check_sentiment_file(data_dir: Path, name: str) -> None:
-    """R3's scored file must be an existing file inside the data dir (no absolute paths or
-    `..` escapes)."""
-    root = Path(data_dir).resolve()
-    path = (root / name).resolve()
-    if not path.is_relative_to(root):
-        raise SystemExit(f"--sentiment-file {name!r} resolves outside the data dir {root}")
+    """R3's scored file must be named by a path inside the data dir (not absolute, no `..`)
+    and be an existing file. The name is checked, not its symlink target: data dirs link
+    shared inputs from a sibling dir, and the link is placed by whoever owns the data."""
+    rel = Path(name)
+    if rel.is_absolute() or ".." in rel.parts:
+        raise SystemExit(f"--sentiment-file {name!r} resolves outside the data dir {data_dir}")
+    path = Path(data_dir) / rel
     if not path.is_file():
         raise SystemExit(f"--sentiment-file {name!r}: {path} is not a file")
 
@@ -395,12 +396,13 @@ def gamelog_dir(data_dir: Path, season: int) -> Path:
 
 def input_digest(data_dir: Path, season: int, files: list[str]) -> str:
     """sha256 over the named data files (name + bytes; a missing file hashes as missing) and
-    every game log of the season. Recorded in run metadata so a run on another copy of the
-    data with the same season label cannot pass for this one."""
+    the season's game logs the loader reads (`*_hitting.json`, `*_pitching.json`; other files
+    there, such as .DS_Store, are ignored). Recorded in run metadata so a run on another copy
+    of the data with the same season label cannot pass for this one."""
     h = hashlib.sha256()
     data_dir = Path(data_dir)
     gl = gamelog_dir(data_dir, season)
-    logs = sorted(gl.iterdir()) if gl.is_dir() else []
+    logs = sorted(p for g in dp.GROUP_FILES for p in gl.glob(f"*_{g}.json"))
     for path in [data_dir / f for f in files] + logs:
         h.update(str(path.relative_to(data_dir)).encode() + b"\0")
         if not path.is_file():

@@ -147,3 +147,14 @@ def test_check_runs_refuses_another_copy_of_the_data(tmp_path):
 def test_homers_bootstrap_fixed_at_registered_draws(tmp_path):
     with pytest.raises(SystemExit, match="999 draws too \\(got 50\\)"):
         homers.run(tmp_path, 2026, None, tmp_path, tmp_path, tmp_path / "o", n_boot=50)
+
+
+def test_input_digest_ignores_stray_files_in_gamelog_dir(tmp_path):
+    from fansent import reaction
+
+    data = _data(tmp_path)
+    before = reaction.input_digest(data, 2026, reaction.s1_input_files())
+    (reaction.gamelog_dir(data, 2026) / ".DS_Store").write_bytes(b"\x00\x01")
+    assert reaction.input_digest(data, 2026, reaction.s1_input_files()) == before
+    (reaction.gamelog_dir(data, 2026) / "2_pitching.json").write_text("{}")
+    assert reaction.input_digest(data, 2026, reaction.s1_input_files()) != before

@@ -65,3 +65,16 @@ def test_build_rejects_bad_settings(tmp_path):
         reaction.build(tmp_path, 2026, 7, 24)
     with pytest.raises(ValueError, match="n_lags"):
         reaction.build(tmp_path, 2026, -1, 5)
+
+
+def test_symlinked_sentiment_file_is_accepted(tmp_path):
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    (shared / "sentiment_vader.csv").write_text("x\n")
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "sentiment_vader.csv").symlink_to(shared / "sentiment_vader.csv")
+    reaction.check_sentiment_file(data, "sentiment_vader.csv")
+    (data / "dangling.csv").symlink_to(shared / "missing.csv")
+    with pytest.raises(SystemExit, match="not a file"):
+        reaction.check_sentiment_file(data, "dangling.csv")
