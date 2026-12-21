@@ -312,8 +312,9 @@ to read an A5 result cautiously. Uncontrolled OI (A4u; A5u), VADER: 0.93 (4.2), 
    finite) the gate is **undefined** for that group, and the season is undefined unless the
    other group fails. **OPEN O8:** whether undefined counts as passed; until the owner
    rules, the code treats it as not passed. Code: `fansent react --lead-placebo`
-   (`reaction.alignment_gate`; `alignment` and `alignment_passed` in `s1_meta.csv` and on
-   every S1 row of `s1_results.csv`; the ruling goes in
+   (`reaction.alignment_gate`; the season's `alignment` and `alignment_passed` in
+   `s1_meta.csv` and on every S1 row of `s1_results.csv`, the row's own group result in
+   `group_gate`; the ruling goes in
    `reaction.UNDEFINED_GATE_COUNTS_AS_PASS`). With b_0 = 0 any significant lead fails.
    Agent reading, for the owner to correct: the comparison is in absolute
    size, so a large significant negative lead fails too; "failed alignment" applies to the
