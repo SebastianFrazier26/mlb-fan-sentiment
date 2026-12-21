@@ -17,6 +17,39 @@ from .util import (
 )
 
 
+def int_in(lo: int, hi: int | None = None, also: tuple[int, ...] = ()):
+    """argparse type: an int in [lo, hi] (hi None = no upper bound), or one of `also`."""
+
+    def parse(text: str) -> int:
+        try:
+            v = int(text)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"not an integer: {text!r}") from None
+        if v in also or (v >= lo and (hi is None or v <= hi)):
+            return v
+        allowed = f">= {lo}" if hi is None else f"{lo}..{hi}"
+        if also:
+            allowed += " or " + " or ".join(map(str, also))
+        raise argparse.ArgumentTypeError(f"{v} out of range (allowed: {allowed})")
+
+    return parse
+
+
+def season_dir(text: str) -> tuple[int, Path]:
+    """argparse type for YEAR=DIR (repl-power --season)."""
+    year, sep, d = text.partition("=")
+    if not sep or not year.isdigit() or len(year) != 4 or not d:
+        raise argparse.ArgumentTypeError(f"expected YEAR=DIR, e.g. 2024=data/qa/2024; got {text!r}")
+    if not Path(d).is_dir():
+        raise argparse.ArgumentTypeError(f"{d} is not a directory")
+    return int(year), Path(d)
+
+
+# Bootstrap SEs use ddof=1, so a bootstrap needs at least 2 draws; 0 = skip where allowed.
+BOOT_OR_SKIP = int_in(2, also=(0,))
+BOOT = int_in(2)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         prog="fansent",
@@ -275,9 +308,13 @@ def main(argv: list[str] | None = None) -> None:
     )
     p.add_argument("--season", type=int, default=2026)
     p.add_argument("--prereg", help="Frozen pre-registration file (required off 2026)")
-    p.add_argument("--lags", type=int, default=7, help="Daily lags 0..L")
-    p.add_argument("--cutoff-hour", type=int, default=5, help="Local hour a fan-day starts")
-    p.add_argument("--boot", type=int, default=999, help="Player-block bootstrap draws for OI")
+    p.add_argument("--lags", type=int_in(0), default=7, help="Daily lags 0..L")
+    p.add_argument(
+        "--cutoff-hour", type=int_in(0, 23), default=5, help="Local hour a fan-day starts"
+    )
+    p.add_argument(
+        "--boot", type=BOOT_OR_SKIP, default=999, help="Player-block bootstrap draws for OI"
+    )
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", help="Output dir (default: <data-dir>/runs/<date>-react)")
     p.add_argument(
@@ -302,7 +339,7 @@ def main(argv: list[str] | None = None) -> None:
         help="R4: game value; xwraa = Statcast expected runs (needs statcast_pa.csv)",
     )
     p.add_argument(
-        "--min-mentions", type=int, default=1, help="R5: drop fan-days with fewer mentions"
+        "--min-mentions", type=int_in(1), default=1, help="R5: drop fan-days with fewer mentions"
     )
     p.add_argument(
         "--lead-placebo",
@@ -315,7 +352,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     p.add_argument("--season", type=int, default=2026)
     p.add_argument("--prereg", help="Frozen pre-registration file (required off 2026)")
-    p.add_argument("--boot", type=int, default=999)
+    p.add_argument("--boot", type=BOOT, default=999)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", help="Output dir (default: <data-dir>/runs/<date>-skill-luck)")
 
@@ -325,7 +362,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--season", type=int, default=2026)
     p.add_argument("--prereg", help="Frozen pre-registration file (required off 2026)")
     p.add_argument("--perm", type=int, default=999, help="Permutations per heterogeneity test")
-    p.add_argument("--boot", type=int, default=999, help="Bootstrap draws for per-fanbase SEs")
+    p.add_argument("--boot", type=BOOT, default=999, help="Bootstrap draws for per-fanbase SEs")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", help="Output dir (default: <data-dir>/runs/<date>-fanbases)")
 
@@ -341,7 +378,7 @@ def main(argv: list[str] | None = None) -> None:
         if name == "homers":
             p.add_argument("--s1-dir", required=True, help="fansent react output dir")
             p.add_argument("--s2-dir", required=True, help="fansent skill-luck output dir")
-            p.add_argument("--boot", type=int, default=999)
+            p.add_argument("--boot", type=BOOT, default=999)
 
     p = sub.add_parser(
         "accuracy",
@@ -350,7 +387,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     p.add_argument("--season", type=int, default=2026)
     p.add_argument("--prereg", help="Frozen pre-registration file (required off 2026)")
-    p.add_argument("--boot", type=int, default=999)
+    p.add_argument("--boot", type=BOOT_OR_SKIP, default=999)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", help="Output dir (default: <data-dir>/runs/<date>-accuracy)")
 
@@ -376,6 +413,7 @@ def main(argv: list[str] | None = None) -> None:
         "--season",
         action="append",
         required=True,
+        type=season_dir,
         metavar="YEAR=DIR",
         help="Season and the dir with its qa_scope_counts.csv (repeat per season)",
     )
@@ -618,6 +656,7 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "react":
         from . import reaction
 
+        reaction.check_sentiment_file(data_dir, args.sentiment_file)
         res = reaction.run(
             data_dir,
             args.season,
@@ -706,7 +745,9 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "repl-power":
         from . import backfill_qa
 
-        seasons = {int(y): Path(d) for y, d in (s.split("=", 1) for s in args.season)}
+        seasons = dict(args.season)
+        if len(seasons) != len(args.season):
+            parser.error("repl-power: each --season YEAR may be given once")
         table = backfill_qa.run_power(Path(args.z), Path(args.ref), seasons)
         if args.out:
             table.to_csv(args.out, index=False)

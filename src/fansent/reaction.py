@@ -282,12 +282,24 @@ def boot_summary(draws) -> tuple[float, float, float, int]:
     return float(np.std(ok, ddof=1)), float(lo), float(hi), dropped
 
 
+def check_sentiment_file(data_dir: Path, name: str) -> None:
+    """R3's scored file must be an existing file inside the data dir (no absolute paths or
+    `..` escapes)."""
+    root = Path(data_dir).resolve()
+    path = (root / name).resolve()
+    if not path.is_relative_to(root):
+        raise SystemExit(f"--sentiment-file {name!r} resolves outside the data dir {root}")
+    if not path.is_file():
+        raise SystemExit(f"--sentiment-file {name!r}: {path} is not a file")
+
+
 def load_inputs(
     data_dir: Path, sentiment_file: str = SENTIMENT_FILE, explicit_only: bool = False
 ) -> dict[str, pd.DataFrame]:
     """Kept Reddit mentions with timestamps, plus players and weekly rosters. sentiment_file
     swaps the scorer (R3: a VADER-scored file); explicit_only drops reply-inherited mentions
     (R2), keeping only rows the attribution sidecar marks `explicit`."""
+    check_sentiment_file(data_dir, sentiment_file)
     sent = pd.read_csv(
         data_dir / sentiment_file,
         usecols=["text_id", "source", "subreddit", "player_id", "compound"],
@@ -395,6 +407,12 @@ def build(
     """(day panel, week panel, EB hyperparameters and median pre-game exposure per group)."""
     if variant.value not in VALUES:
         raise ValueError(f"value must be one of {VALUES}, got {variant.value!r}")
+    if variant.min_mentions < 1:
+        raise ValueError(f"min_mentions must be >= 1, got {variant.min_mentions}")
+    if not 0 <= cutoff_hour <= 23:
+        raise ValueError(f"cutoff_hour must be 0..23, got {cutoff_hour}")
+    if n_lags < 0:
+        raise ValueError(f"n_lags must be >= 0, got {n_lags}")
     inp = load_inputs(data_dir, variant.sentiment_file, variant.explicit_only)
     games = dp.game_values(dp.read_game_logs(data_dir / "raw" / "mlb" / "gamelogs" / str(season)))
     if variant.value == "xwraa":
