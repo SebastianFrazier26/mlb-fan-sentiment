@@ -2,6 +2,10 @@
 
 ## 2026-12-21
 
+- Docs: `docs/preregistration-reverse.md` records the 2026 exploratory re-run of S1, S2 and S4
+  at 999 draws with the two-sided bootstrap p 2 (1 + c) / (n + 1) (runs `2026-12-21-react-999`,
+  `2026-12-21-skill-luck-999`, `2026-12-21-homers`; was 199 draws): A7 p = 0.006, q = 0.012,
+  z 3.7; A15 hitters z 1.1. Still a DRAFT.
 - Owner ruling 2026-12-21 on the freeze gap (option a): a `--confirmatory` run records
   `prereg_sha256`, the sha256 of `docs/preregistration-reverse.md` as read at run time, and
   `prereg_matches_commit`, whether it equals the copy at `analysis_commit`, in its metadata.
