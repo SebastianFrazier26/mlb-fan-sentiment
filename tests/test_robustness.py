@@ -1,13 +1,15 @@
 """End-to-end checks of the S1 robustness switches (R2-R6) and the fan-accuracy test on a
-small synthetic season: one fanbase (r/CHICubs, team 112) plus r/baseball."""
+small synthetic season: one fanbase (r/CHICubs, team 112) plus r/baseball; also the run
+metadata every S3-S6 run writes."""
 
+import hashlib
 import json
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from fansent import accuracy, reaction
+from fansent import accuracy, context, fanbase_rank, homers, reaction, skill_luck, trades
 from fansent import daypanel as dp
 
 TEAM = 112
@@ -136,6 +138,9 @@ def test_registered_run_has_no_r6_rows(season, tmp_path):
     digest = reaction.input_digest(season, 2026, reaction.s1_input_files())
     assert meta["inputs_sha256"] == digest
     assert meta["data_dir"] == str(season.resolve())
+    commit, _ = reaction.analysis_commit()
+    assert meta["season"] == "2026" and meta["confirmatory"] == "False"
+    assert meta["analysis_commit"] == commit and meta["analysis_dirty"] in ("True", "False")
 
 
 def test_lead_placebo_null_when_aligned_and_fires_when_shifted(season, tmp_path):
@@ -229,6 +234,8 @@ def test_season_alignment_and_undefined_not_passed():
     assert reaction.alignment_passed("pass")
     for result in ("fail", "undefined", "not run"):
         assert not reaction.alignment_passed(result)
+    # Settled by the owner 2026-12-21: no switch left that could make undefined pass.
+    assert not hasattr(reaction, "UNDEFINED_GATE_COUNTS_AS_PASS")
 
 
 def test_explicit_only_drops_reply_inherited(season):
@@ -387,9 +394,13 @@ def test_accuracy_run_end_to_end(season, tmp_path):
     assert list(res["label"].str.split().str[0]) == ["hitting", "pitching"]
     assert (res["n_units"] > 10).all() and (res["family"] == "F7").all()
     assert res["r_s1_y1"].iloc[0] > 0
-    assert (res["r_partial_boot_dropped"] == 0).all() and (res["tests_dropped"] == 0).all()
-    with pytest.raises(SystemExit):
+    assert (res["r_partial_boot_dropped"] == 0).all() and (res["tests_untestable"] == 0).all()
+    meta = pd.read_csv(tmp_path / "s7_meta.csv", header=None, index_col=0)[1]
+    assert meta["season"] == "2026" and meta["confirmatory"] == "False"
+    with pytest.raises(SystemExit, match="pass --confirmatory"):
         accuracy.run(season, 2025, n_boot=0, out_dir=tmp_path)
+    with pytest.raises(SystemExit, match="exploratory"):
+        accuracy.run(season, 2026, confirmatory=True, n_boot=0, out_dir=tmp_path)
 
 
 def test_boot_summary_counts_dropped_draws():
@@ -405,10 +416,84 @@ def test_oi_rows_report_dropped_draws(season, tmp_path):
     assert (oi["boot_dropped"] == 0).all()
 
 
-def test_skill_luck_boot_p_ignores_nan_draws():
+def test_skill_luck_boot_p_standard_form():
     from fansent import skill_luck
 
     d = np.array([0.5] * 18 + [-0.5] * 2)
     with_nan = np.concatenate([d, [np.nan] * 20])
     assert skill_luck.boot_p(with_nan) == pytest.approx(skill_luck.boot_p(d))
-    assert skill_luck.boot_p(d) == pytest.approx(2 * 2 / 20 + 1 / 21)
+    assert skill_luck.boot_p(d) == pytest.approx(2 * (1 + 2) / 21)
+    assert skill_luck.boot_p(np.ones(199)) == pytest.approx(2 / 200)
+    assert skill_luck.boot_p(np.r_[np.ones(10), -np.ones(10)]) == 1.0
+
+
+def _s4_inputs(out):
+    out.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(
+        {
+            "analysis": ["A4", "A5", "A4", "A5"],
+            "label": ["hitting t", "hitting b", "pitching t", "pitching b"],
+            "estimate": [0.2, 0.1, 0.3, 0.1],
+            "se": [0.05] * 4,
+        }
+    ).to_csv(out / "s1_results.csv", index=False)
+    pd.DataFrame(
+        {"group": ["hitting", "pitching"], "dL": [0.1, 0.2], "se_boot": [0.05, 0.05]}
+    ).to_csv(out / "s2_results.csv", index=False)
+    return out
+
+
+@pytest.fixture
+def stub_fits(monkeypatch):
+    """The one-team synthetic season cannot fit S2's skill/luck regressions or S3's per-fanbase
+    estimators; these stand-ins let S3, S4 and S6 run through to the metadata they write."""
+
+    class Fit:
+        coef, names, dL, n_fan = np.ones(3), ["a", "b", "c"], 0.1, 10
+
+    per_fanbase = lambda *a: lambda p: p.groupby("fanbase").size().astype(float)
+    monkeypatch.setattr(skill_luck, "fit_bench", lambda b, g: Fit())
+    monkeypatch.setattr(skill_luck, "fit_s2", lambda f, b, g: Fit())
+    monkeypatch.setattr(skill_luck, "luck_share", lambda c, g: 0.5)
+    monkeypatch.setattr(
+        skill_luck, "bootstrap_dl", lambda f, b, g, n, s: pd.DataFrame({"dL": np.linspace(0, 1, n)})
+    )
+    monkeypatch.setattr(fanbase_rank, "dl_estimator", per_fanbase)
+    monkeypatch.setattr(fanbase_rank, "oi_estimator", per_fanbase)
+    monkeypatch.setattr(homers, "check_runs", lambda *a: None)
+    monkeypatch.setattr(trades, "early_slope_gap", lambda ev: (0.1, 0.05, 3, 2))
+
+
+STUDIES = {
+    "s3": lambda d, c, o: fanbase_rank.run(d, 2026, c, n_perm=9, n_boot=5, out_dir=o),
+    "s4": lambda d, c, o: homers.run(
+        d, 2026, c, _s4_inputs(o / "in"), o / "in", o, n_boot=reaction.REGISTERED_DRAWS
+    ),
+    "s5": lambda d, c, o: context.run(d, 2026, c, o),
+    "s6": lambda d, c, o: trades.run(d, 2026, c, o),
+}
+
+
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+@pytest.mark.parametrize("confirmatory", [False, True])
+@pytest.mark.parametrize("study", sorted(STUDIES))
+def test_study_runs_write_run_metadata(
+    study, confirmatory, season, tmp_path, monkeypatch, stub_fits
+):
+    if confirmatory:
+        # Makes the synthetic 2026 season a confirmatory one, as 2023-2025 are.
+        monkeypatch.setattr(reaction, "EXPLORATORY_SEASON", 2099)
+    monkeypatch.setattr(reaction, "analysis_commit", lambda: ("abc123", not confirmatory))
+    STUDIES[study](season, confirmatory, tmp_path)
+    meta = pd.read_csv(tmp_path / f"{study}_meta.csv", header=None, index_col=0)[1]
+    assert meta["season"] == "2026"
+    assert meta["confirmatory"] == str(confirmatory)
+    assert meta["analysis_commit"] == "abc123"
+    assert meta["analysis_dirty"] == str(not confirmatory)
+    assert meta["data_dir"] == str(season.resolve())
+    if confirmatory:
+        doc = (reaction.PACKAGE_ROOT / reaction.PREREG_FILE).read_bytes()
+        assert meta["prereg_sha256"] == hashlib.sha256(doc).hexdigest()
+        assert meta["prereg_matches_commit"] == "False"  # abc123 is not a commit
+    else:
+        assert "prereg_sha256" not in meta

@@ -117,23 +117,34 @@ def p_two_sided(est: float, se: float) -> float:
     return float(2 * norm.sf(abs(est / se))) if se > 0 else float("nan")
 
 
-def check_runs(s1_dir, s2_dir, season: int, data_dir) -> None:
+def check_runs(s1_dir, s2_dir, run: dict, data_dir) -> None:
     """A14 / A15 combine this season's S4 with earlier S1 and S2 runs: both must be the
-    registered runs of the same season, on the same input files as this run."""
+    registered runs of the same season, on the same input files as this run, and confirmatory
+    exactly when this run is. Confirmatory S1 and S2 must come from this run's commit."""
     from . import reaction, skill_luck
 
-    s1 = reaction.registered_s1_meta(season) | {
-        "inputs_sha256": reaction.input_digest(data_dir, season, reaction.s1_input_files())
-    }
+    season, confirmatory = run["season"], run["confirmatory"]
+    same_code = (
+        {"analysis_commit": run["analysis_commit"], "analysis_dirty": False} if confirmatory else {}
+    )
+    s1 = (
+        reaction.registered_s1_meta(season, confirmatory)
+        | {"inputs_sha256": reaction.input_digest(data_dir, season, reaction.s1_input_files())}
+        | same_code
+    )
     reaction.require_meta(s1_dir, reaction.S1_META_FILE, s1, "react (S1)")
     s2_files = skill_luck.s2_input_files(skill_luck.SENTIMENT_FILE, False)
-    s2 = skill_luck.registered_s2_meta(season) | {
-        "inputs_sha256": reaction.input_digest(data_dir, season, s2_files)
-    }
+    s2 = (
+        skill_luck.registered_s2_meta(season, confirmatory)
+        | {"inputs_sha256": reaction.input_digest(data_dir, season, s2_files)}
+        | same_code
+    )
     reaction.require_meta(s2_dir, skill_luck.S2_META_FILE, s2, "skill-luck (S2)")
 
 
-def run(data_dir, season: int, prereg, s1_dir, s2_dir, out_dir, n_boot: int = 999, seed=0):
+def run(
+    data_dir, season: int, confirmatory: bool, s1_dir, s2_dir, out_dir, n_boot: int = 999, seed=0
+):
     """A12-A15. A14 reads the S1 run (s1_results.csv, primary OI rows); A15 reads the S2 run
     (team dL) and fits r/baseball dL here with the same bootstrap."""
     from pathlib import Path
@@ -141,13 +152,13 @@ def run(data_dir, season: int, prereg, s1_dir, s2_dir, out_dir, n_boot: int = 99
     from . import reaction, skill_luck
     from .multitest import correct
 
-    reaction.require_open_season(season, prereg)
     if n_boot != reaction.REGISTERED_DRAWS:
         raise SystemExit(
             f"homers: A15 combines its r/baseball bootstrap with the registered S2 run, so it "
             f"uses {reaction.REGISTERED_DRAWS} draws too (got {n_boot})"
         )
-    check_runs(s1_dir, s2_dir, season, data_dir)
+    run_meta = reaction.open_run(data_dir, season, confirmatory)
+    check_runs(s1_dir, s2_dir, run_meta, data_dir)
     data_dir, out_dir = Path(data_dir), Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     _, wk, _, _ = reaction.build(data_dir, season, 7, 5)
@@ -187,6 +198,14 @@ def run(data_dir, season: int, prereg, s1_dir, s2_dir, out_dir, n_boot: int = 99
     res = pd.DataFrame(rows)
     res["p"] = [p_two_sided(e, s) for e, s in zip(res["estimate"], res["se"], strict=True)]
     res["family"] = "F4"
-    res["q_bh"], res["p_holm"], res["tests_dropped"] = correct(res["p"].to_numpy())
+    res["q_bh"], res["p_holm"], res["tests_untestable"] = correct(res["p"].to_numpy())
     res.to_csv(out_dir / "s4_results.csv", index=False)
+    meta = run_meta | {
+        "n_boot": n_boot,
+        "seed": seed,
+        "s1_dir": str(Path(s1_dir).resolve()),
+        "s2_dir": str(Path(s2_dir).resolve()),
+        "data_dir": str(data_dir.resolve()),
+    }
+    pd.Series(meta).to_csv(out_dir / "s4_meta.csv", header=False)
     return res

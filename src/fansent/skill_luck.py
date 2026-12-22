@@ -59,12 +59,13 @@ def s2_input_files(sentiment_file: str, explicit_only: bool) -> list[str]:
     ]
 
 
-def registered_s2_meta(season: int) -> dict:
+def registered_s2_meta(season: int, confirmatory: bool = False) -> dict:
     """s2_meta.csv fields a run must carry to count as the registered S2 run of `season`."""
     from .reaction import REGISTERED_DRAWS
 
     return {
         "season": season,
+        "confirmatory": confirmatory,
         "cutoff_hour": 5,
         "explicit_only": False,
         "sentiment_file": SENTIMENT_FILE,
@@ -319,19 +320,21 @@ def split_half_reliability(games: pd.DataFrame, sc_daily: pd.DataFrame | None) -
 
 
 def boot_p(draws) -> float:
-    """Two-sided bootstrap p of dL = 0 over the finite draws (a NaN draw is neither <= 0 nor
-    >= 0, so counting it in the denominator would shrink p)."""
+    """Two-sided bootstrap p of dL = 0 over the n finite draws: 2 (1 + c) / (n + 1), capped at
+    1, with c the smaller of the counts at or below and at or above 0 (owner ruling
+    2026-12-21). A NaN draw is neither, so it is left out of n."""
     d = np.asarray(draws, dtype=float)
     d = d[np.isfinite(d)]
     if d.size == 0:
         return float("nan")
-    return float(min(1.0, 2 * min((d <= 0).mean(), (d >= 0).mean()) + 1 / (d.size + 1)))
+    c = min(int((d <= 0).sum()), int((d >= 0).sum()))
+    return float(min(1.0, 2 * (1 + c) / (d.size + 1)))
 
 
 def write_meta(
     out_dir: Path,
     data_dir: Path,
-    season: int,
+    run: dict,
     *,
     cutoff_hour: int,
     explicit_only: bool,
@@ -340,8 +343,7 @@ def write_meta(
     n_boot: int,
     seed: int,
 ) -> None:
-    meta = {
-        "season": season,
+    meta = run | {
         "cutoff_hour": cutoff_hour,
         "explicit_only": explicit_only,
         "sentiment_file": sentiment_file,
@@ -350,7 +352,7 @@ def write_meta(
         "seed": seed,
         "data_dir": str(Path(data_dir).resolve()),
         "inputs_sha256": input_digest(
-            data_dir, season, s2_input_files(sentiment_file, explicit_only)
+            data_dir, run["season"], s2_input_files(sentiment_file, explicit_only)
         ),
     }
     pd.Series(meta).to_csv(out_dir / S2_META_FILE, header=False)
@@ -401,7 +403,7 @@ def build(
 def run(
     data_dir: Path,
     season: int,
-    prereg: Path | None,
+    confirmatory: bool = False,
     n_boot: int = 999,
     seed: int = 0,
     out_dir: Path | None = None,
@@ -413,9 +415,9 @@ def run(
     import datetime as dt
 
     from .multitest import correct
-    from .reaction import boot_summary, require_open_season
+    from .reaction import boot_summary, open_run
 
-    require_open_season(season, prereg)
+    run_meta = open_run(data_dir, season, confirmatory)
     out_dir = out_dir or data_dir / "runs" / f"{dt.datetime.now(dt.UTC).date()}-skill-luck"
     out_dir.mkdir(parents=True, exist_ok=True)
     fan, bench, games, sc_daily = build(
@@ -461,13 +463,13 @@ def run(
         fanbase_draws.append(boot.assign(group=group))
     res = pd.DataFrame(results)
     res["family"] = "F2"
-    res["q_bh"], res["p_holm"], res["tests_dropped"] = correct(res["p_boot"].to_numpy())
+    res["q_bh"], res["p_holm"], res["tests_untestable"] = correct(res["p_boot"].to_numpy())
     comp = pd.DataFrame(comps)
     from scipy.stats import norm
 
     comp["p_b"] = 2 * norm.sf(np.abs(comp["b"] / comp["b_se"]))
     comp["family"] = "F2c"
-    comp["q_bh_b"], _, comp["tests_dropped"] = correct(comp["p_b"].to_numpy())
+    comp["q_bh_b"], _, comp["tests_untestable"] = correct(comp["p_b"].to_numpy())
     res.to_csv(out_dir / "s2_results.csv", index=False)
     comp.to_csv(out_dir / "s2_components.csv", index=False)
     pd.concat(fanbase_draws).to_csv(out_dir / "s2_boot_draws.csv", index=False)
@@ -475,7 +477,7 @@ def run(
     write_meta(
         out_dir,
         data_dir,
-        season,
+        run_meta,
         cutoff_hour=cutoff_hour,
         explicit_only=explicit_only,
         sentiment_file=sentiment_file,

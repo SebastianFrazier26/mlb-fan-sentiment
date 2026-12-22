@@ -212,12 +212,12 @@ def correct(df: pd.DataFrame, alternative: str = "two-sided") -> pd.DataFrame:
     out["exploratory"] = out["family"] == FAMILY_EXPLORATORY
     out["q_bh"] = np.nan
     out["p_holm"] = np.nan
-    out["tests_dropped"] = 0
+    out["tests_untestable"] = 0
     for idx in out[~out["exploratory"]].groupby("family").groups.values():
         p = out.loc[idx, pcol].to_numpy()
         q, h, dropped = correct_family(p)
         out.loc[idx, "q_bh"], out.loc[idx, "p_holm"] = q, h
-        out.loc[idx, "tests_dropped"] = dropped
+        out.loc[idx, "tests_untestable"] = dropped
     return out
 
 

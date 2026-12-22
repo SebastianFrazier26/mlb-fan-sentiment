@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -44,7 +45,6 @@ from .util import (
 )
 
 EXPLORATORY_SEASON = 2026
-FROZEN_MARK = "Status: FROZEN"
 LEAGUE_FANBASE = "baseball"
 # Owner decision 2026-12-20: 999 for every bootstrap and permutation in the reverse study.
 REGISTERED_DRAWS = 999
@@ -55,10 +55,6 @@ GATE_RATIO = 0.10
 
 
 GATE_PASS, GATE_FAIL, GATE_UNDEFINED, GATE_NOT_RUN = "pass", "fail", "undefined", "not run"
-# OWNER RULING PENDING (review of PR #21, 2026-12-21): does an "undefined" gate (the lead test
-# could not be computed) count as passed for confirmation? Until the owner rules it does not.
-# This flag is the only place the ruling goes.
-UNDEFINED_GATE_COUNTS_AS_PASS = False
 
 
 def alignment_gate(lead: float, lead_se: float, b0: float) -> str:
@@ -97,19 +93,104 @@ def mark_alignment(res: pd.DataFrame, gate: dict[str, str]) -> pd.DataFrame:
 
 def alignment_passed(result: str) -> bool:
     """Whether S1 results under this gate result may count toward confirmation."""
-    return result == GATE_PASS or (result == GATE_UNDEFINED and UNDEFINED_GATE_COUNTS_AS_PASS)
+    return result == GATE_PASS
 
 
-def require_open_season(season: int, prereg: Path | None) -> None:
-    """Integrity guard: only 2026 is exploratory; other seasons need a frozen pre-registration."""
-    if season == EXPLORATORY_SEASON:
-        return
-    if prereg is None or not prereg.exists():
+# Analysis code a run depends on; `:/` anchors each pathspec at the repository root.
+ANALYSIS_PATHS = (":/src", ":/pyproject.toml", ":/uv.lock")
+PACKAGE_ROOT = Path(__file__).resolve().parents[2]
+PREREG_FILE = "docs/preregistration-reverse.md"
+
+
+def analysis_commit() -> tuple[str, bool]:
+    """(HEAD of the checkout this package runs from, whether the analysis code differs from it,
+    untracked files under src/ included). ("unknown", True) outside a git checkout, or when the
+    enclosing repository is not this package's own (an install nested in another repo would
+    otherwise report that repo's commit)."""
+    here = Path(__file__).resolve().parent
+    try:
+        top = subprocess.run(
+            ["git", "-C", str(here), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        if Path(top).resolve() != PACKAGE_ROOT:
+            return "unknown", True
+        here = str(here)
+        head = subprocess.run(
+            ["git", "-C", here, "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+        ).stdout.strip()
+        status = subprocess.run(
+            ["git", "-C", here, "status", "--porcelain", "--untracked-files=all", "--"]
+            + list(ANALYSIS_PATHS),
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown", True
+    return head, bool(status.strip())
+
+
+def prereg_record(commit: str, root: Path = PACKAGE_ROOT) -> dict:
+    """Digest of the pre-registration as read now, and whether it equals the copy at `commit`
+    (owner ruling 2026-12-21: recorded on confirmatory runs, never a reason to refuse one).
+    The document is outside ANALYSIS_PATHS, so a clean commit does not imply it matches."""
+    try:
+        now = hashlib.sha256((root / PREREG_FILE).read_bytes()).hexdigest()
+    except OSError:
+        return {"prereg_sha256": "missing", "prereg_matches_commit": False}
+    try:
+        then = subprocess.run(
+            ["git", "-C", str(root), "show", f"{commit}:{PREREG_FILE}"],
+            capture_output=True,
+            check=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return {"prereg_sha256": now, "prereg_matches_commit": False}
+    return {"prereg_sha256": now, "prereg_matches_commit": hashlib.sha256(then).hexdigest() == now}
+
+
+def data_season(data_dir: Path, season: int) -> int:
+    """The year the game logs filed under `season` actually cover, read from their dates."""
+    gl = gamelog_dir(data_dir, season)
+    years = sorted(int(y) for y in dp.read_game_logs(gl)["date"].dt.year.unique())
+    if len(years) != 1:
+        raise SystemExit(f"{gl}: game logs span {years}; a run covers one season")
+    return years[0]
+
+
+def open_run(data_dir: Path, season: int, confirmatory: bool) -> dict:
+    """Run-metadata fields every study command records, after its checks (owner ruling
+    2026-12-21, replacing the FROZEN-file guard). Only 2026 is exploratory: every other
+    season needs `confirmatory`, and 2026 refuses it. The season is the one the game logs
+    contain, and must match the request. A confirmatory run needs committed analysis code, so
+    `analysis_commit` names exactly the code that produced it, and records the
+    pre-registration it ran under (`prereg_record`)."""
+    if confirmatory and season == EXPLORATORY_SEASON:
+        raise SystemExit(f"season {season} is exploratory; it cannot be a confirmatory run")
+    if not confirmatory and season != EXPLORATORY_SEASON:
         raise SystemExit(
-            f"season {season} is confirmatory: pass --prereg with the frozen pre-registration"
+            f"season {season} is a confirmatory season: pass --confirmatory. Confirmatory runs "
+            f"are for after the pre-registration ({PREREG_FILE}) is frozen"
         )
-    if FROZEN_MARK not in prereg.read_text(encoding="utf-8"):
-        raise SystemExit(f"{prereg} is not frozen (needs a line '{FROZEN_MARK}')")
+    found = data_season(data_dir, season)
+    if found != season:
+        raise SystemExit(f"requested season {season}, but the game logs are from {found}")
+    commit, dirty = analysis_commit()
+    if confirmatory and dirty:
+        raise SystemExit(
+            f"confirmatory run needs committed analysis code (commit {commit}; src/, "
+            "pyproject.toml or uv.lock differ from it, or this is not a git checkout)"
+        )
+    meta = {
+        "season": found,
+        "confirmatory": confirmatory,
+        "analysis_commit": commit,
+        "analysis_dirty": dirty,
+    }
+    return meta | prereg_record(commit) if confirmatory else meta
 
 
 @dataclass
@@ -173,6 +254,8 @@ def within_wls(
     scores = np.zeros((G, Xw.shape[1]))
     np.add.at(scores, cl, Xw * resid[:, None])
     n, p = Xw.shape
+    # Owner ruling 2026-12-21: keep this cautious factor, absorbed fixed effects counted in
+    # the residual df (reghdfe would drop those nested in the clusters); tests pin it.
     adj = G / (G - 1) * (n - 1) / max(n - p - n_fe, 1)
     vcov = adj * xtx_inv @ (scores.T @ scores) @ xtx_inv
     return WLSResult(names, beta, np.sqrt(np.clip(np.diag(vcov), 0, None)), vcov, n, n_fe, G)
@@ -297,12 +380,16 @@ def boot_summary(draws) -> tuple[float, float, float, int]:
 
 
 def check_sentiment_file(data_dir: Path, name: str) -> None:
-    """R3's scored file must be an existing file inside the data dir (no absolute paths or
-    `..` escapes)."""
-    root = Path(data_dir).resolve()
-    path = (root / name).resolve()
-    if not path.is_relative_to(root):
-        raise SystemExit(f"--sentiment-file {name!r} resolves outside the data dir {root}")
+    """R3's scored file must be named by a path inside the data dir (not absolute, no `..`)
+    and be an existing file. The name is checked, not its symlink target: data dirs link
+    shared inputs from a sibling dir, and the link is placed by whoever owns the data."""
+    rel = Path(name)
+    if rel.is_absolute() or ".." in rel.parts:
+        raise SystemExit(
+            f"--sentiment-file {name!r} must be a relative path inside the data dir {data_dir} "
+            "(no absolute path, no '..')"
+        )
+    path = Path(data_dir) / rel
     if not path.is_file():
         raise SystemExit(f"--sentiment-file {name!r}: {path} is not a file")
 
@@ -378,10 +465,11 @@ REGISTERED_CUTOFF_HOUR = 5
 S1_META_FILE = "s1_meta.csv"
 
 
-def registered_s1_meta(season: int) -> dict:
+def registered_s1_meta(season: int, confirmatory: bool = False) -> dict:
     """s1_meta.csv fields a run must carry to count as the registered S1 run of `season`."""
     return {
         "season": season,
+        "confirmatory": confirmatory,
         "n_lags": REGISTERED_LAGS,
         "cutoff_hour": REGISTERED_CUTOFF_HOUR,
         "drop_pregame": False,
@@ -399,12 +487,13 @@ def gamelog_dir(data_dir: Path, season: int) -> Path:
 
 def input_digest(data_dir: Path, season: int, files: list[str]) -> str:
     """sha256 over the named data files (name + bytes; a missing file hashes as missing) and
-    every game log of the season. Recorded in run metadata so a run on another copy of the
-    data with the same season label cannot pass for this one."""
+    the season's game logs the loader reads (`*_hitting.json`, `*_pitching.json`; other files
+    there, such as .DS_Store, are ignored). Recorded in run metadata so a run on another copy
+    of the data with the same season label cannot pass for this one."""
     h = hashlib.sha256()
     data_dir = Path(data_dir)
     gl = gamelog_dir(data_dir, season)
-    logs = sorted(gl.iterdir()) if gl.is_dir() else []
+    logs = sorted(p for g in dp.GROUP_FILES for p in gl.glob(f"*_{g}.json"))
     for path in [data_dir / f for f in files] + logs:
         h.update(str(path.relative_to(data_dir)).encode() + b"\0")
         if not path.is_file():
@@ -514,7 +603,7 @@ def build(
 def run(
     data_dir: Path,
     season: int = EXPLORATORY_SEASON,
-    prereg: Path | None = None,
+    confirmatory: bool = False,
     n_lags: int = REGISTERED_LAGS,
     cutoff_hour: int = REGISTERED_CUTOFF_HOUR,
     n_boot: int = REGISTERED_DRAWS,
@@ -523,7 +612,7 @@ def run(
     drop_pregame: bool = False,
     variant: Variant = REGISTERED,
 ) -> pd.DataFrame:
-    require_open_season(season, prereg)
+    run_meta = open_run(data_dir, season, confirmatory)
     panel, wk, hypers, n_med = build(data_dir, season, n_lags, cutoff_hour, drop_pregame, variant)
     out_dir = out_dir or data_dir / "runs" / f"{dt.datetime.now(dt.UTC).date()}-react"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -626,13 +715,13 @@ def run(
     res_df.loc[res_df["analysis"] == "R6", "family"] = "R6"
     res_df["q_bh"] = np.nan
     res_df["p_holm"] = np.nan
-    res_df["tests_dropped"] = 0
+    res_df["tests_untestable"] = 0
     tested = res_df[res_df["family"] != "R6"]
     for idx in tested.groupby("family").groups.values():
         p = res_df.loc[idx, "p_test"].to_numpy(float)
         q, h, dropped = correct(p)
         res_df.loc[idx, "q_bh"], res_df.loc[idx, "p_holm"] = q, h
-        res_df.loc[idx, "tests_dropped"] = dropped
+        res_df.loc[idx, "tests_untestable"] = dropped
     res_df = mark_alignment(res_df, gate)
     res_df.to_csv(out_dir / "s1_results.csv", index=False)
     pd.concat(coef_tables).to_csv(out_dir / "s1_coefficients.csv", index=False)
@@ -641,8 +730,7 @@ def run(
         for g, h in hypers.items()
     ]
     pd.DataFrame(hyper_rows).to_csv(out_dir / "s1_eb_hyper.csv", index=False)
-    meta = {
-        "season": season,
+    meta = run_meta | {
         "n_lags": n_lags,
         "cutoff_hour": cutoff_hour,
         "drop_pregame": drop_pregame,

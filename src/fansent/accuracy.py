@@ -28,7 +28,7 @@ from .reaction import (
     REGISTERED_DRAWS,
     boot_summary,
     load_inputs,
-    require_open_season,
+    open_run,
 )
 
 MIN_FIRST_HALF_MENTIONS = 20
@@ -128,12 +128,12 @@ def team_mentions(data_dir: Path, cutoff_hour: int = 5) -> tuple[pd.DataFrame, p
 def run(
     data_dir: Path,
     season: int,
-    prereg: Path | None = None,
+    confirmatory: bool = False,
     n_boot: int = REGISTERED_DRAWS,
     seed: int = 0,
     out_dir: Path | None = None,
 ) -> pd.DataFrame:
-    require_open_season(season, prereg)
+    run_meta = open_run(data_dir, season, confirmatory)
     mentions, players = team_mentions(data_dir)
     games = dp.game_values(dp.read_game_logs(data_dir / "raw" / "mlb" / "gamelogs" / str(season)))
     group_of = dp.player_group(players)
@@ -167,10 +167,10 @@ def run(
         rows.append(row)
     res = pd.DataFrame(rows)
     res["family"] = "F7"
-    res["q_bh"], res["p_holm"], res["tests_dropped"] = correct(res["p_test"].to_numpy(float))
+    res["q_bh"], res["p_holm"], res["tests_untestable"] = correct(res["p_test"].to_numpy(float))
     out_dir = out_dir or data_dir / "runs" / f"{dt.datetime.now(dt.UTC).date()}-accuracy"
     out_dir.mkdir(parents=True, exist_ok=True)
     res.to_csv(out_dir / "s7_accuracy.csv", index=False)
-    meta = {"season": season, "split": split.date().isoformat(), "n_boot": n_boot, "seed": seed}
+    meta = run_meta | {"split": split.date().isoformat(), "n_boot": n_boot, "seed": seed}
     pd.Series(meta).to_csv(out_dir / "s7_meta.csv", header=False)
     return res

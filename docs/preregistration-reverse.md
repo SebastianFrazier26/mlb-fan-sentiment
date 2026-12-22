@@ -12,9 +12,14 @@ three seasons, each replicating on its own). Points that still need the owner ar
 them is unresolved.
 
 Freezing: the owner resolves the open points, the "Pinned inputs" section is completed, and
-the status line above is replaced by the frozen marker the code checks for
-(`fansent.reaction.FROZEN_MARK`) with a UTC timestamp, in its own commit. The study commands
-refuse every season other than 2026 until then.
+the status line above is replaced by `Status: FROZEN` with a UTC timestamp, in its own commit.
+The study commands refuse every season other than 2026 unless given `--confirmatory`, and
+refuse `--confirmatory` on 2026 (owner ruling 2026-12-21; this replaced a check for the frozen
+marker in a file passed on the command line). That flag is used only after the freeze. A
+confirmatory run also refuses analysis code (`src/`, `pyproject.toml`, `uv.lock`) that differs
+from the checked-out commit, and every run records in its metadata file (`s1_meta.csv` ...
+`s7_meta.csv`) the season read from the game logs' dates (a run stops if they are from another
+year), `confirmatory`, `analysis_commit` and `analysis_dirty`.
 
 ## Why this exists
 
@@ -152,7 +157,7 @@ Everything below was known when this draft was written. Nothing else was.
 | Alias list | private collector `aliases.csv`, 78 rows, sha256 `367d9d88682082dab42dd1820ee44f1bfafc87e3f37149574f40381851306410` |
 | Matcher | private collector commit `3ac6087` (matching code as of `5f384a8`) |
 | Scoring code | this repo, `sentiment.py` and `classifier/` unchanged since `de21c31` |
-| Analysis code | this repo, commit **to be filled at freeze** |
+| Analysis code | this repo, commit **to be filled at freeze**; each confirmatory run records it as `analysis_commit` |
 | R3 comparison scorer | `vaderSentiment` 3.3.2 (pinned in `pyproject.toml`; lexicon as shipped, no baseball overlay), compound of the comment body, applied by `fansent score-vader` to exactly the relevance-kept rows of `sentiment.csv` |
 | Bootstrap and permutation | B = 999 for every bootstrap and permutation, seed 0 (owner decision 2026-12-20; the code default since 2026-12-21; see D1). A draw whose resample cannot be fitted (NaN) is left out of the interval and counted beside it (`boot_dropped`, since 2026-12-21) |
 
@@ -193,7 +198,12 @@ before freezing, so all three seasons use one list (O1).
 
 Notation and models are those of the design spec and the code at the pinned commit:
 within-unit weighted least squares (unit = fanbase x player, weights = mentions), standard
-errors clustered by player (CR1), player-block bootstrap for ratio statistics. Fan-day
+errors clustered by player (CR1, small-sample factor G/(G-1) (n-1)/(n-k) with k counting the
+absorbed unit fixed effects; the cautious form, kept by owner ruling 2026-12-21), player-block
+bootstrap for ratio statistics. The S2
+tests (A6, A7) use the two-sided bootstrap p = 2 (1 + c) / (n + 1), capped at 1, where n is
+the number of usable draws and c the smaller of the counts of draws at or below zero and at
+or above zero (owner ruling 2026-12-21). Fan-day
 cutoff 05:00 local. Daily lags 0-7, weekly lags 0-3. Every test is two-sided at the level
 below. "Direction" is the sign seen in 2026; a test only counts as passed in a season if it
 rejects **with that sign**. Tests with no direction pass on rejection alone, and count as
@@ -293,8 +303,10 @@ to read an A5 result cautiously. Uncontrolled OI (A4u; A5u), VADER: 0.93 (4.2), 
 
 1. **Within a season.** Benjamini-Hochberg within each family at q < 0.05; Holm reported
    beside it. F1s is its own family and never rescues or sinks F1. A test whose p-value
-   cannot be computed is left out of its family (m = the computable tests), keeps no q, and
-   the number left out is written beside the q-values (`tests_dropped`, since 2026-12-21).
+   cannot be computed stays in its family, which keeps its planned size, and is scored as
+   p = 1, so it can never be significant and never makes the others easier to pass (owner
+   ruling 2026-12-21). The number of such tests is written beside the q-values
+   (`tests_untestable`).
 2. **Across seasons (owner decision Q1).** A claim is **confirmed** only if its test passes
    rule 1, with the registered direction, in 2023 and in 2024 and in 2025 separately. There
    is no pooled test. A pooled three-season estimate may be shown as description. **OPEN
@@ -310,12 +322,11 @@ to read an A5 result cautiously. Uncontrolled OI (A4u; A5u), VADER: 0.93 (4.2), 
    "failed alignment"; they do not count toward confirmation under rule 2. If a group's
    lead test cannot be computed (its SE is 0 or not finite, or the lead or b_0 is not
    finite) the gate is **undefined** for that group, and the season is undefined unless the
-   other group fails. **OPEN O8:** whether undefined counts as passed; until the owner
-   rules, the code treats it as not passed. Code: `fansent react --lead-placebo`
-   (`reaction.alignment_gate`; the season's `alignment` and `alignment_passed` in
-   `s1_meta.csv` and on every S1 row of `s1_results.csv`, the row's own group result in
-   `group_gate`; the ruling goes in
-   `reaction.UNDEFINED_GATE_COUNTS_AS_PASS`). With b_0 = 0 any significant lead fails.
+   other group fails. An undefined season counts as not passed, like a failed one (owner
+   ruling 2026-12-21, O8). Code: `fansent react --lead-placebo` (`reaction.alignment_gate`;
+   the season's `alignment` and `alignment_passed` in `s1_meta.csv` and on every S1 row of
+   `s1_results.csv`, the row's own group result in `group_gate`). With b_0 = 0 any
+   significant lead fails.
    Agent reading, for the owner to correct: the comparison is in absolute
    size, so a large significant negative lead fails too; "failed alignment" applies to the
    S1 tests (F1, F1s) that are built on the fan-day panel.
@@ -469,10 +480,9 @@ Resolved 2026-12-21: O5 and O6 (below, kept for the record).
   `uv run fansent --data-dir data/seasons/2023 score-vader`.
 - **O7. Public timestamp.** Pushing the freeze commit gives it one; held by the owner
   (design Q6).
-- **O8. Undefined alignment gate (raised by the PR #21 review, 2026-12-21).** When the R6
-  lead test cannot be computed in a group (decision rule 4), is the gate passed, failed, or
-  is the season reported as "alignment not established"? The code records "undefined" and
-  for now treats it as not passed.
+- **O8 (closed 2026-12-21, owner: follow the recommendation). Undefined alignment gate.**
+  When the R6 lead test cannot be computed in a group, the gate is "undefined" and the
+  season counts as not passed (decision rule 4).
 
 ## Anything not specified here
 

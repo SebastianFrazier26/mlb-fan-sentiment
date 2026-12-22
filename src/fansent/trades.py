@@ -99,14 +99,14 @@ def early_slope_gap(ev: pd.DataFrame) -> tuple[float, float, int, int]:
     return float(r.coef[i]), float(r.se[i]), r.n_obs, int(s["player_id"].nunique())
 
 
-def run(data_dir, season: int, prereg, out_dir) -> pd.DataFrame:
+def run(data_dir, season: int, confirmatory: bool, out_dir) -> pd.DataFrame:
     from pathlib import Path
 
     from . import reaction
     from .multitest import correct
     from .panel import load_fanbase_teams
 
-    reaction.require_open_season(season, prereg)
+    run_meta = reaction.open_run(data_dir, season, confirmatory)
     data_dir, out_dir = Path(data_dir), Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     _, wk, _, _ = reaction.build(data_dir, season, 7, 5)
@@ -122,6 +122,8 @@ def run(data_dir, season: int, prereg, out_dir) -> pd.DataFrame:
     res["p"] = 2 * norm.sf(np.abs(res["estimate"] / res["se"]))
     res["n_events"] = len(events)
     res["family"] = "F6"
-    res["q_bh"], res["p_holm"], res["tests_dropped"] = correct(res["p"].to_numpy())
+    res["q_bh"], res["p_holm"], res["tests_untestable"] = correct(res["p"].to_numpy())
     res.to_csv(out_dir / "s6_results.csv", index=False)
+    meta = run_meta | {"data_dir": str(data_dir.resolve())}
+    pd.Series(meta).to_csv(out_dir / "s6_meta.csv", header=False)
     return res

@@ -68,7 +68,16 @@ def _data(tmp_path):
     return d
 
 
-def _s2(out, data, **over):
+def _run(season=2026, confirmatory=False, commit="abc123"):
+    return {
+        "season": season,
+        "confirmatory": confirmatory,
+        "analysis_commit": commit,
+        "analysis_dirty": False,
+    }
+
+
+def _s2(out, data, run=None, **over):
     from fansent import skill_luck
 
     kw = {
@@ -79,7 +88,7 @@ def _s2(out, data, **over):
         "n_boot": 999,
         "seed": 0,
     }
-    skill_luck.write_meta(out, data, 2026, **(kw | over))
+    skill_luck.write_meta(out, data, run or _run(), **(kw | over))
 
 
 def test_check_runs_accepts_registered_and_refuses_mismatch(tmp_path):
@@ -90,16 +99,16 @@ def test_check_runs_accepts_registered_and_refuses_mismatch(tmp_path):
     s1.mkdir()
     s2.mkdir()
     with pytest.raises(SystemExit, match="s1_meta.csv missing"):
-        homers.check_runs(s1, s2, 2026, data)
+        homers.check_runs(s1, s2, _run(), data)
     digest = reaction.input_digest(data, 2026, reaction.s1_input_files())
     good1 = reaction.registered_s1_meta(2026) | {"alignment": "not run", "inputs_sha256": digest}
     _write(s1 / "s1_meta.csv", good1)
     with pytest.raises(SystemExit, match="s2_meta.csv missing"):
-        homers.check_runs(s1, s2, 2026, data)
+        homers.check_runs(s1, s2, _run(), data)
     _s2(s2, data)
-    homers.check_runs(s1, s2, 2026, data)
+    homers.check_runs(s1, s2, _run(), data)
     with pytest.raises(SystemExit, match="season=2026 \\(need 2024\\)"):
-        homers.check_runs(s1, s2, 2024, data)
+        homers.check_runs(s1, s2, _run(2024), data)
     for field, value in [
         ("explicit_only", True),
         ("sentiment_file", "sentiment_vader.csv"),
@@ -109,7 +118,7 @@ def test_check_runs_accepts_registered_and_refuses_mismatch(tmp_path):
     ]:
         _write(s1 / "s1_meta.csv", good1 | {field: value})
         with pytest.raises(SystemExit, match=f"react \\(S1\\) run: {field}="):
-            homers.check_runs(s1, s2, 2026, data)
+            homers.check_runs(s1, s2, _run(), data)
     _write(s1 / "s1_meta.csv", good1)
     for field, value in [
         ("cutoff_hour", 4),
@@ -120,7 +129,7 @@ def test_check_runs_accepts_registered_and_refuses_mismatch(tmp_path):
     ]:
         _s2(s2, data, **{field: value})
         with pytest.raises(SystemExit, match=f"skill-luck \\(S2\\) run: .*{field}="):
-            homers.check_runs(s1, s2, 2026, data)
+            homers.check_runs(s1, s2, _run(), data)
 
 
 def test_check_runs_refuses_another_copy_of_the_data(tmp_path):
@@ -133,17 +142,70 @@ def test_check_runs_refuses_another_copy_of_the_data(tmp_path):
     digest = reaction.input_digest(data, 2026, reaction.s1_input_files())
     _write(s1 / "s1_meta.csv", reaction.registered_s1_meta(2026) | {"inputs_sha256": digest})
     _s2(s2, data)
-    homers.check_runs(s1, s2, 2026, data)
+    homers.check_runs(s1, s2, _run(), data)
     (data / "texts.csv").write_text("other copy\n")
     with pytest.raises(SystemExit, match="react \\(S1\\) run: inputs_sha256="):
-        homers.check_runs(s1, s2, 2026, data)
+        homers.check_runs(s1, s2, _run(), data)
     (data / "texts.csv").write_text("texts.csv\n")
-    homers.check_runs(s1, s2, 2026, data)
+    homers.check_runs(s1, s2, _run(), data)
     (reaction.gamelog_dir(data, 2026) / "2_pitching.json").write_text("{}")
     with pytest.raises(SystemExit, match="inputs_sha256="):
-        homers.check_runs(s1, s2, 2026, data)
+        homers.check_runs(s1, s2, _run(), data)
 
 
 def test_homers_bootstrap_fixed_at_registered_draws(tmp_path):
     with pytest.raises(SystemExit, match="999 draws too \\(got 50\\)"):
-        homers.run(tmp_path, 2026, None, tmp_path, tmp_path, tmp_path / "o", n_boot=50)
+        homers.run(tmp_path, 2026, False, tmp_path, tmp_path, tmp_path / "o", n_boot=50)
+
+
+def test_input_digest_ignores_stray_files_in_gamelog_dir(tmp_path):
+    from fansent import reaction
+
+    data = _data(tmp_path)
+    before = reaction.input_digest(data, 2026, reaction.s1_input_files())
+    (reaction.gamelog_dir(data, 2026) / ".DS_Store").write_bytes(b"\x00\x01")
+    assert reaction.input_digest(data, 2026, reaction.s1_input_files()) == before
+    (reaction.gamelog_dir(data, 2026) / "2_pitching.json").write_text("{}")
+    assert reaction.input_digest(data, 2026, reaction.s1_input_files()) != before
+
+
+def test_check_runs_confirmatory_needs_confirmatory_runs_from_the_same_commit(tmp_path):
+    from fansent import reaction
+
+    data = _data(tmp_path)
+    s1, s2 = tmp_path / "s1", tmp_path / "s2"
+    s1.mkdir()
+    s2.mkdir()
+    digest = reaction.input_digest(data, 2026, reaction.s1_input_files())
+    conf = _run(confirmatory=True)
+    good1 = reaction.registered_s1_meta(2026, True) | {"inputs_sha256": digest} | conf
+    _write(s1 / "s1_meta.csv", good1)
+    _s2(s2, data, conf)
+    homers.check_runs(s1, s2, conf, data)
+    with pytest.raises(SystemExit, match="react \\(S1\\) run: confirmatory=True \\(need False\\)"):
+        homers.check_runs(s1, s2, _run(), data)
+    with pytest.raises(SystemExit, match="analysis_commit=abc123 \\(need def456\\)"):
+        homers.check_runs(s1, s2, _run(confirmatory=True, commit="def456"), data)
+    _write(s1 / "s1_meta.csv", good1 | {"analysis_dirty": True})
+    with pytest.raises(SystemExit, match="analysis_dirty=True \\(need False\\)"):
+        homers.check_runs(s1, s2, conf, data)
+    _write(s1 / "s1_meta.csv", good1)
+    _s2(s2, data, _run())
+    with pytest.raises(SystemExit, match="skill-luck \\(S2\\) run: confirmatory=False"):
+        homers.check_runs(s1, s2, conf, data)
+
+
+def test_check_runs_refuses_runs_written_before_run_metadata(tmp_path):
+    from fansent import reaction
+
+    data = _data(tmp_path)
+    s1, s2 = tmp_path / "s1", tmp_path / "s2"
+    s1.mkdir()
+    s2.mkdir()
+    digest = reaction.input_digest(data, 2026, reaction.s1_input_files())
+    old = reaction.registered_s1_meta(2026) | {"inputs_sha256": digest}
+    del old["confirmatory"]
+    _write(s1 / "s1_meta.csv", old)
+    _s2(s2, data)
+    with pytest.raises(SystemExit, match="confirmatory=<missing>"):
+        homers.check_runs(s1, s2, _run(), data)

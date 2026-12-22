@@ -243,7 +243,7 @@ def bootstrap_by_fanbase(
 def run(
     data_dir,
     season: int,
-    prereg=None,
+    confirmatory: bool = False,
     n_perm: int = 999,
     n_boot: int = 999,
     seed: int = 0,
@@ -257,7 +257,7 @@ def run(
     from . import reaction, skill_luck
     from .multitest import correct
 
-    reaction.require_open_season(season, prereg)
+    run_meta = reaction.open_run(data_dir, season, confirmatory)
     data_dir = Path(data_dir)
     out_dir = Path(out_dir or data_dir / "runs" / f"{dt.datetime.now(dt.UTC).date()}-fanbases")
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -326,7 +326,7 @@ def run(
     rel = split_half_reliability(ment[ment["fanbase"] != reaction.LEAGUE_FANBASE], seed)
     res = pd.DataFrame(tests)
     res["family"] = "F3"
-    res["q_bh"], res["p_holm"], res["tests_dropped"] = correct(res["p_perm"].to_numpy())
+    res["q_bh"], res["p_holm"], res["tests_untestable"] = correct(res["p_perm"].to_numpy())
     common = sorted(set(theta["dL"].columns) & set(theta["OI"].columns))
     c = score_draws({k: theta[k][common].to_numpy() for k in SCORE_WEIGHTS})
     ranks = rank_summary(c, common, higher_better=True).assign(index="knows_ball")
@@ -336,6 +336,15 @@ def run(
     res.to_csv(out_dir / "s3_tests.csv", index=False)
     pd.concat(est_tables).to_csv(out_dir / "s3_fanbase_estimates.csv", index=False)
     pd.concat([ranks, ranks_dl.assign(index="dL")]).to_csv(out_dir / "s3_ranks.csv", index=False)
+    meta = run_meta | {
+        "n_perm": n_perm,
+        "n_boot": n_boot,
+        "seed": seed,
+        "n_lags": n_lags,
+        "min_mentions": min_mentions,
+        "data_dir": str(data_dir.resolve()),
+    }
+    pd.Series(meta).to_csv(out_dir / "s3_meta.csv", header=False)
     return res
 
 
