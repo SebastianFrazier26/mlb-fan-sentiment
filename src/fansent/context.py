@@ -103,12 +103,12 @@ def fit_context(p: pd.DataFrame, n_lags: int):
     )
 
 
-def run(data_dir, season: int, prereg, out_dir, n_lags: int = 7) -> pd.DataFrame:
+def run(data_dir, season: int, confirmatory: bool, out_dir, n_lags: int = 7) -> pd.DataFrame:
     from . import daypanel as dp
     from . import reaction
     from .multitest import correct
 
-    reaction.require_open_season(season, prereg)
+    run_meta = reaction.open_run(data_dir, season, confirmatory)
     data_dir, out_dir = Path(data_dir), Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     panel, _, _, _ = reaction.build(data_dir, season, n_lags, 5)
@@ -147,4 +147,6 @@ def run(data_dir, season: int, prereg, out_dir, n_lags: int = 7) -> pd.DataFrame
     res["family"] = "F5"
     res["q_bh"], res["p_holm"], res["tests_untestable"] = correct(res["p"].to_numpy())
     res.to_csv(out_dir / "s5_results.csv", index=False)
+    meta = run_meta | {"n_lags": n_lags, "data_dir": str(data_dir.resolve())}
+    pd.Series(meta).to_csv(out_dir / "s5_meta.csv", header=False)
     return res

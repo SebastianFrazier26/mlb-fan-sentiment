@@ -78,3 +78,10 @@ def test_symlinked_sentiment_file_is_accepted(tmp_path):
     (data / "dangling.csv").symlink_to(shared / "missing.csv")
     with pytest.raises(SystemExit, match="not a file"):
         reaction.check_sentiment_file(data, "dangling.csv")
+
+
+@pytest.mark.parametrize("cmd", ["skill-luck", "fanbases", "accuracy", "context", "trades"])
+def test_prereg_flag_replaced_by_confirmatory(cmd, tmp_path, capsys):
+    base = ["--data-dir", str(tmp_path), cmd, "--out", str(tmp_path / "o")]
+    assert "unrecognized arguments: --prereg" in _exit([*base, "--prereg", "x.md"], capsys)
+    assert "pass --confirmatory" in _exit([*base, "--season", "2025"], capsys)

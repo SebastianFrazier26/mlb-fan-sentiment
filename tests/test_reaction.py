@@ -1,3 +1,5 @@
+import json
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -76,18 +78,6 @@ def test_block_bootstrap_runs():
     assert draws.shape == (5,) and np.all(np.isfinite(draws))
 
 
-def test_season_guard(tmp_path):
-    rx.require_open_season(2026, None)
-    with pytest.raises(SystemExit):
-        rx.require_open_season(2025, None)
-    draft = tmp_path / "pre.md"
-    draft.write_text("Status: DRAFT\n")
-    with pytest.raises(SystemExit):
-        rx.require_open_season(2025, draft)
-    draft.write_text("Status: FROZEN 2027-01-01T00:00Z\n")
-    rx.require_open_season(2025, draft)
-
-
 def test_team_win_control_removes_hedonic_bias():
     """Rational fans who also enjoy wins: player surprise correlates with the team winning, so
     without the win control the hedonic part shows up as overreaction."""
@@ -96,3 +86,95 @@ def test_team_win_control_removes_hedonic_bias():
     oi_raw, _, _ = rx.oi_from(rx.fit_overreaction(panel, 1, control_win=False), 1, scale)
     assert abs(oi_ctrl) < 0.15
     assert oi_raw > abs(oi_ctrl) + 0.15
+
+
+def _cr1_data():
+    rng = np.random.default_rng(7)
+    n, units, G = 120, 12, 6
+    unit = rng.integers(0, units, n)
+    cl = unit % G
+    X = rng.normal(size=(n, 2))
+    w = rng.uniform(0.5, 3, n)
+    y = rng.normal(size=units)[unit] + X @ [0.4, -0.2] + rng.normal(0, 1, n)
+    return y, X, unit, w, cl
+
+
+def test_cr1_counts_absorbed_fixed_effects_in_the_df():
+    """Owner ruling 2026-12-21: keep the cautious CR1 factor G/(G-1) (n-1)/(n-k) with k
+    counting the absorbed unit effects, i.e. what the dummy regression gives."""
+    y, X, unit, w, cl = _cr1_data()
+    res = rx.within_wls(y, X, unit, w, cl, ["a", "b"])
+    sw = np.sqrt(w)
+    D = np.column_stack([X, np.eye(unit.max() + 1)[unit]]) * sw[:, None]
+    bread = np.linalg.pinv(D.T @ D)
+    e = y * sw - D @ (bread @ D.T @ (y * sw))
+    G = cl.max() + 1
+    scores = np.stack([(D[cl == g] * e[cl == g, None]).sum(0) for g in range(G)])
+    n, k = D.shape
+    vcov = G / (G - 1) * (n - 1) / (n - k) * bread @ scores.T @ scores @ bread
+    np.testing.assert_allclose(res.se, np.sqrt(np.diag(vcov))[:2], rtol=1e-10)
+    np.testing.assert_allclose(res.se, [0.13211404, 0.09348927], rtol=1e-7)
+
+
+def test_ols_cr1_factor_pinned():
+    from fansent import accuracy
+
+    y, X, _, _, cl = _cr1_data()
+    _, se = accuracy.ols_cr1(y, X, cl)
+    np.testing.assert_allclose(se, [0.32044403, 0.14154429, 0.07357843], rtol=1e-7)
+
+
+def _gamelogs(data_dir, label, dates):
+    gl = rx.gamelog_dir(data_dir, label)
+    gl.mkdir(parents=True)
+    splits = [
+        {"date": d, "player": {"id": 1}, "team": {"id": 147}, "stat": {}, "gameType": "R"}
+        for d in dates
+    ]
+    (gl / "1_hitting.json").write_text(json.dumps({"stats": [{"splits": splits}]}))
+
+
+def test_open_run_records_data_season_and_commit(tmp_path, monkeypatch):
+    _gamelogs(tmp_path, 2026, ["2026-04-01", "2026-09-28"])
+    monkeypatch.setattr(rx, "analysis_commit", lambda: ("abc123", True))
+    assert rx.open_run(tmp_path, 2026, False) == {
+        "season": 2026,
+        "confirmatory": False,
+        "analysis_commit": "abc123",
+        "analysis_dirty": True,
+    }
+    with pytest.raises(SystemExit, match="2026 is exploratory"):
+        rx.open_run(tmp_path, 2026, True)
+
+
+def test_open_run_confirmatory_seasons(tmp_path, monkeypatch):
+    _gamelogs(tmp_path, 2025, ["2025-04-01"])
+    monkeypatch.setattr(rx, "analysis_commit", lambda: ("abc123", False))
+    with pytest.raises(SystemExit, match="pass --confirmatory"):
+        rx.open_run(tmp_path, 2025, False)
+    meta = rx.open_run(tmp_path, 2025, True)
+    assert meta["season"] == 2025 and meta["confirmatory"] is True
+    monkeypatch.setattr(rx, "analysis_commit", lambda: ("abc123", True))
+    with pytest.raises(SystemExit, match="committed analysis code"):
+        rx.open_run(tmp_path, 2025, True)
+
+
+def test_open_run_reads_the_season_from_the_game_logs(tmp_path, monkeypatch):
+    monkeypatch.setattr(rx, "analysis_commit", lambda: ("abc123", False))
+    _gamelogs(tmp_path, 2025, ["2024-05-01"])
+    with pytest.raises(SystemExit, match="game logs are from 2024"):
+        rx.open_run(tmp_path, 2025, True)
+    _gamelogs(tmp_path, 2023, ["2023-05-01", "2024-05-01"])
+    with pytest.raises(SystemExit, match="span \\[2023, 2024\\]"):
+        rx.open_run(tmp_path, 2023, True)
+
+
+def test_analysis_commit_in_and_outside_a_checkout(monkeypatch):
+    commit, dirty = rx.analysis_commit()
+    assert len(commit) == 40 and int(commit, 16) >= 0 and isinstance(dirty, bool)
+
+    def no_git(*a, **k):
+        raise OSError("git not found")
+
+    monkeypatch.setattr(rx.subprocess, "run", no_git)
+    assert rx.analysis_commit() == ("unknown", True)

@@ -136,6 +136,9 @@ def test_registered_run_has_no_r6_rows(season, tmp_path):
     digest = reaction.input_digest(season, 2026, reaction.s1_input_files())
     assert meta["inputs_sha256"] == digest
     assert meta["data_dir"] == str(season.resolve())
+    commit, _ = reaction.analysis_commit()
+    assert meta["season"] == "2026" and meta["confirmatory"] == "False"
+    assert meta["analysis_commit"] == commit and meta["analysis_dirty"] in ("True", "False")
 
 
 def test_lead_placebo_null_when_aligned_and_fires_when_shifted(season, tmp_path):
@@ -390,8 +393,12 @@ def test_accuracy_run_end_to_end(season, tmp_path):
     assert (res["n_units"] > 10).all() and (res["family"] == "F7").all()
     assert res["r_s1_y1"].iloc[0] > 0
     assert (res["r_partial_boot_dropped"] == 0).all() and (res["tests_untestable"] == 0).all()
-    with pytest.raises(SystemExit):
+    meta = pd.read_csv(tmp_path / "s7_meta.csv", header=None, index_col=0)[1]
+    assert meta["season"] == "2026" and meta["confirmatory"] == "False"
+    with pytest.raises(SystemExit, match="pass --confirmatory"):
         accuracy.run(season, 2025, n_boot=0, out_dir=tmp_path)
+    with pytest.raises(SystemExit, match="exploratory"):
+        accuracy.run(season, 2026, confirmatory=True, n_boot=0, out_dir=tmp_path)
 
 
 def test_boot_summary_counts_dropped_draws():

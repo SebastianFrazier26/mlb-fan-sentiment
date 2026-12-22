@@ -243,7 +243,7 @@ def bootstrap_by_fanbase(
 def run(
     data_dir,
     season: int,
-    prereg=None,
+    confirmatory: bool = False,
     n_perm: int = 999,
     n_boot: int = 999,
     seed: int = 0,
@@ -257,7 +257,7 @@ def run(
     from . import reaction, skill_luck
     from .multitest import correct
 
-    reaction.require_open_season(season, prereg)
+    run_meta = reaction.open_run(data_dir, season, confirmatory)
     data_dir = Path(data_dir)
     out_dir = Path(out_dir or data_dir / "runs" / f"{dt.datetime.now(dt.UTC).date()}-fanbases")
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -336,6 +336,15 @@ def run(
     res.to_csv(out_dir / "s3_tests.csv", index=False)
     pd.concat(est_tables).to_csv(out_dir / "s3_fanbase_estimates.csv", index=False)
     pd.concat([ranks, ranks_dl.assign(index="dL")]).to_csv(out_dir / "s3_ranks.csv", index=False)
+    meta = run_meta | {
+        "n_perm": n_perm,
+        "n_boot": n_boot,
+        "seed": seed,
+        "n_lags": n_lags,
+        "min_mentions": min_mentions,
+        "data_dir": str(data_dir.resolve()),
+    }
+    pd.Series(meta).to_csv(out_dir / "s3_meta.csv", header=False)
     return res
 
 

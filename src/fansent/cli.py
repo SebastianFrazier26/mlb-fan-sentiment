@@ -35,6 +35,15 @@ def int_in(lo: int, hi: int | None = None, also: tuple[int, ...] = ()):
     return parse
 
 
+def add_confirmatory(p: argparse.ArgumentParser) -> None:
+    p.add_argument(
+        "--confirmatory",
+        action="store_true",
+        help="Registered confirmatory run: required off 2026, refused on 2026, needs committed "
+        "analysis code. Run only once the pre-registration is frozen",
+    )
+
+
 def season_dir(text: str) -> tuple[int, Path]:
     """argparse type for YEAR=DIR (repl-power --season)."""
     year, sep, d = text.partition("=")
@@ -304,10 +313,10 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser(
         "react",
         help="S1 reverse-direction study: fan reaction / overreaction to game results "
-        "(exploratory 2026; other seasons need --prereg)",
+        "(exploratory 2026; other seasons need --confirmatory)",
     )
     p.add_argument("--season", type=int, default=2026)
-    p.add_argument("--prereg", help="Frozen pre-registration file (required off 2026)")
+    add_confirmatory(p)
     p.add_argument("--lags", type=int_in(0), default=7, help="Daily lags 0..L")
     p.add_argument(
         "--cutoff-hour", type=int_in(0, 23), default=5, help="Local hour a fan-day starts"
@@ -351,7 +360,7 @@ def main(argv: list[str] | None = None) -> None:
         "skill-luck", help="S2 reverse-direction study: fan weight on skill vs luck components"
     )
     p.add_argument("--season", type=int, default=2026)
-    p.add_argument("--prereg", help="Frozen pre-registration file (required off 2026)")
+    add_confirmatory(p)
     p.add_argument("--boot", type=BOOT, default=999)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", help="Output dir (default: <data-dir>/runs/<date>-skill-luck)")
@@ -360,7 +369,7 @@ def main(argv: list[str] | None = None) -> None:
         "fanbases", help="S3: fanbase heterogeneity tests, partial pooling, knows-ball ranks"
     )
     p.add_argument("--season", type=int, default=2026)
-    p.add_argument("--prereg", help="Frozen pre-registration file (required off 2026)")
+    add_confirmatory(p)
     p.add_argument("--perm", type=int, default=999, help="Permutations per heterogeneity test")
     p.add_argument("--boot", type=BOOT, default=999, help="Bootstrap draws for per-fanbase SEs")
     p.add_argument("--seed", type=int, default=0)
@@ -373,7 +382,7 @@ def main(argv: list[str] | None = None) -> None:
     ):
         p = sub.add_parser(name, help=helptext)
         p.add_argument("--season", type=int, default=2026)
-        p.add_argument("--prereg", help="Frozen pre-registration file (required off 2026)")
+        add_confirmatory(p)
         p.add_argument("--out", required=True, help="Output dir")
         if name == "homers":
             p.add_argument("--s1-dir", required=True, help="fansent react output dir")
@@ -391,7 +400,7 @@ def main(argv: list[str] | None = None) -> None:
         "first-half performance (secondary test, team subs)",
     )
     p.add_argument("--season", type=int, default=2026)
-    p.add_argument("--prereg", help="Frozen pre-registration file (required off 2026)")
+    add_confirmatory(p)
     p.add_argument("--boot", type=BOOT_OR_SKIP, default=999)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", help="Output dir (default: <data-dir>/runs/<date>-accuracy)")
@@ -665,7 +674,7 @@ def main(argv: list[str] | None = None) -> None:
         res = reaction.run(
             data_dir,
             args.season,
-            Path(args.prereg) if args.prereg else None,
+            args.confirmatory,
             args.lags,
             args.cutoff_hour,
             args.boot,
@@ -692,7 +701,7 @@ def main(argv: list[str] | None = None) -> None:
         res = skill_luck.run(
             data_dir,
             args.season,
-            Path(args.prereg) if args.prereg else None,
+            args.confirmatory,
             args.boot,
             args.seed,
             Path(args.out) if args.out else None,
@@ -704,7 +713,7 @@ def main(argv: list[str] | None = None) -> None:
         res = fanbase_rank.run(
             data_dir,
             args.season,
-            Path(args.prereg) if args.prereg else None,
+            args.confirmatory,
             args.perm,
             args.boot,
             args.seed,
@@ -715,13 +724,18 @@ def main(argv: list[str] | None = None) -> None:
         import importlib
 
         mod = importlib.import_module(f"fansent.{args.command}")
-        prereg = Path(args.prereg) if args.prereg else None
         if args.command == "homers":
             res = mod.run(
-                data_dir, args.season, prereg, args.s1_dir, args.s2_dir, args.out, args.boot
+                data_dir,
+                args.season,
+                args.confirmatory,
+                args.s1_dir,
+                args.s2_dir,
+                args.out,
+                args.boot,
             )
         else:
-            res = mod.run(data_dir, args.season, prereg, args.out)
+            res = mod.run(data_dir, args.season, args.confirmatory, args.out)
         print(res.to_string(index=False))
     elif args.command == "accuracy":
         from . import accuracy
@@ -729,7 +743,7 @@ def main(argv: list[str] | None = None) -> None:
         res = accuracy.run(
             data_dir,
             args.season,
-            Path(args.prereg) if args.prereg else None,
+            args.confirmatory,
             args.boot,
             args.seed,
             Path(args.out) if args.out else None,

@@ -59,12 +59,13 @@ def s2_input_files(sentiment_file: str, explicit_only: bool) -> list[str]:
     ]
 
 
-def registered_s2_meta(season: int) -> dict:
+def registered_s2_meta(season: int, confirmatory: bool = False) -> dict:
     """s2_meta.csv fields a run must carry to count as the registered S2 run of `season`."""
     from .reaction import REGISTERED_DRAWS
 
     return {
         "season": season,
+        "confirmatory": confirmatory,
         "cutoff_hour": 5,
         "explicit_only": False,
         "sentiment_file": SENTIMENT_FILE,
@@ -333,7 +334,7 @@ def boot_p(draws) -> float:
 def write_meta(
     out_dir: Path,
     data_dir: Path,
-    season: int,
+    run: dict,
     *,
     cutoff_hour: int,
     explicit_only: bool,
@@ -342,8 +343,7 @@ def write_meta(
     n_boot: int,
     seed: int,
 ) -> None:
-    meta = {
-        "season": season,
+    meta = run | {
         "cutoff_hour": cutoff_hour,
         "explicit_only": explicit_only,
         "sentiment_file": sentiment_file,
@@ -352,7 +352,7 @@ def write_meta(
         "seed": seed,
         "data_dir": str(Path(data_dir).resolve()),
         "inputs_sha256": input_digest(
-            data_dir, season, s2_input_files(sentiment_file, explicit_only)
+            data_dir, run["season"], s2_input_files(sentiment_file, explicit_only)
         ),
     }
     pd.Series(meta).to_csv(out_dir / S2_META_FILE, header=False)
@@ -403,7 +403,7 @@ def build(
 def run(
     data_dir: Path,
     season: int,
-    prereg: Path | None,
+    confirmatory: bool = False,
     n_boot: int = 999,
     seed: int = 0,
     out_dir: Path | None = None,
@@ -415,9 +415,9 @@ def run(
     import datetime as dt
 
     from .multitest import correct
-    from .reaction import boot_summary, require_open_season
+    from .reaction import boot_summary, open_run
 
-    require_open_season(season, prereg)
+    run_meta = open_run(data_dir, season, confirmatory)
     out_dir = out_dir or data_dir / "runs" / f"{dt.datetime.now(dt.UTC).date()}-skill-luck"
     out_dir.mkdir(parents=True, exist_ok=True)
     fan, bench, games, sc_daily = build(
@@ -477,7 +477,7 @@ def run(
     write_meta(
         out_dir,
         data_dir,
-        season,
+        run_meta,
         cutoff_hour=cutoff_hour,
         explicit_only=explicit_only,
         sentiment_file=sentiment_file,

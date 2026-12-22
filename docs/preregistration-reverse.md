@@ -12,9 +12,14 @@ three seasons, each replicating on its own). Points that still need the owner ar
 them is unresolved.
 
 Freezing: the owner resolves the open points, the "Pinned inputs" section is completed, and
-the status line above is replaced by the frozen marker the code checks for
-(`fansent.reaction.FROZEN_MARK`) with a UTC timestamp, in its own commit. The study commands
-refuse every season other than 2026 until then.
+the status line above is replaced by `Status: FROZEN` with a UTC timestamp, in its own commit.
+The study commands refuse every season other than 2026 unless given `--confirmatory`, and
+refuse `--confirmatory` on 2026 (owner ruling 2026-12-21; this replaced a check for the frozen
+marker in a file passed on the command line). That flag is used only after the freeze. A
+confirmatory run also refuses analysis code (`src/`, `pyproject.toml`, `uv.lock`) that differs
+from the checked-out commit, and every run records in its metadata file (`s1_meta.csv` ...
+`s7_meta.csv`) the season read from the game logs' dates (a run stops if they are from another
+year), `confirmatory`, `analysis_commit` and `analysis_dirty`.
 
 ## Why this exists
 
@@ -152,7 +157,7 @@ Everything below was known when this draft was written. Nothing else was.
 | Alias list | private collector `aliases.csv`, 78 rows, sha256 `367d9d88682082dab42dd1820ee44f1bfafc87e3f37149574f40381851306410` |
 | Matcher | private collector commit `3ac6087` (matching code as of `5f384a8`) |
 | Scoring code | this repo, `sentiment.py` and `classifier/` unchanged since `de21c31` |
-| Analysis code | this repo, commit **to be filled at freeze** |
+| Analysis code | this repo, commit **to be filled at freeze**; each confirmatory run records it as `analysis_commit` |
 | R3 comparison scorer | `vaderSentiment` 3.3.2 (pinned in `pyproject.toml`; lexicon as shipped, no baseball overlay), compound of the comment body, applied by `fansent score-vader` to exactly the relevance-kept rows of `sentiment.csv` |
 | Bootstrap and permutation | B = 999 for every bootstrap and permutation, seed 0 (owner decision 2026-12-20; the code default since 2026-12-21; see D1). A draw whose resample cannot be fitted (NaN) is left out of the interval and counted beside it (`boot_dropped`, since 2026-12-21) |
 
@@ -193,7 +198,9 @@ before freezing, so all three seasons use one list (O1).
 
 Notation and models are those of the design spec and the code at the pinned commit:
 within-unit weighted least squares (unit = fanbase x player, weights = mentions), standard
-errors clustered by player (CR1), player-block bootstrap for ratio statistics. The S2
+errors clustered by player (CR1, small-sample factor G/(G-1) (n-1)/(n-k) with k counting the
+absorbed unit fixed effects; the cautious form, kept by owner ruling 2026-12-21), player-block
+bootstrap for ratio statistics. The S2
 tests (A6, A7) use the two-sided bootstrap p = 2 (1 + c) / (n + 1), capped at 1, where n is
 the number of usable draws and c the smaller of the counts of draws at or below zero and at
 or above zero (owner ruling 2026-12-21). Fan-day

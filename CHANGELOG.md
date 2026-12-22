@@ -2,6 +2,28 @@
 
 ## 2026-12-21
 
+- Owner rulings of 2026-12-21 on the review fixes (branch `feat/owner-rulings-reverse`):
+  - Multiple testing: a test that cannot be computed is scored p = 1 and stays in its family,
+    so BH and Holm use the planned family size (was: left out, family shrank). Column
+    `tests_dropped` renamed `tests_untestable`.
+  - R6 alignment gate: undefined counts as not passed, settled (the pending switch
+    `UNDEFINED_GATE_COUNTS_AS_PASS` is removed; O8 closed).
+  - Season guard: `--prereg` and the `Status: FROZEN` file check are replaced by
+    `--confirmatory` on `react`, `skill-luck`, `fanbases`, `homers`, `context`, `trades` and
+    `accuracy`. Seasons other than 2026 need it, 2026 refuses it, and a confirmatory run
+    refuses analysis code that differs from the checked-out commit. Every run records the
+    season read from the game logs' dates (and stops if they are from another year than
+    requested), `confirmatory`, `analysis_commit` and `analysis_dirty` in its metadata file;
+    `fanbases`, `homers`, `context` and `trades` now write one (`s3_meta.csv` ...
+    `s6_meta.csv`). `homers` accepts S1 / S2 runs only when their `confirmatory` matches its
+    own and, for confirmatory runs, they come from its commit with clean analysis code.
+  - CR1 standard errors keep the cautious small-sample factor (absorbed fixed effects counted
+    in the df); now pinned by tests against the dummy regression and fixed values.
+  - S2 bootstrap p is the standard two-sided 2 (1 + c) / (n + 1), capped at 1.
+  - The input digest hashes only the game-log files the loader reads (`*_hitting.json`,
+    `*_pitching.json`); a symlinked `--sentiment-file` inside the data dir is accepted.
+  - The 2026 S1 and S2 runs on disk predate the new metadata (and S2 used 199 draws), so
+    `homers` refuses them until both are re-run with this version.
 - Review fixes for the reverse-direction study (PR #21 review), before any 2023-2025 run:
   - BH and Holm leave a NaN p-value out of its family instead of turning every q in the
     family into NaN; every results file gains `tests_dropped` (rows left out).
