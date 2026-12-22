@@ -2,6 +2,12 @@
 
 ## 2026-12-21
 
+- Owner ruling 2026-12-21 on the freeze gap (option a): a `--confirmatory` run records
+  `prereg_sha256`, the sha256 of `docs/preregistration-reverse.md` as read at run time, and
+  `prereg_matches_commit`, whether it equals the copy at `analysis_commit`, in its metadata.
+  Recorded only: no run is refused on it and no `Status: FROZEN` check returns. The error for a
+  non-2026 season without `--confirmatory` now says confirmatory runs are for after the
+  pre-registration is frozen.
 - PR #23 review fixes (branch `feat/owner-rulings-reverse`): `analysis_commit` reports
   `("unknown", True)` when the enclosing git repository is not this package's own, so a
   confirmatory run refuses there; the `--sentiment-file` error now says the name must be a

@@ -1,4 +1,6 @@
+import hashlib
 import json
+import subprocess
 
 import numpy as np
 import pandas as pd
@@ -193,3 +195,50 @@ def test_analysis_commit_refuses_a_foreign_enclosing_repo(monkeypatch, tmp_path)
     _gamelogs(tmp_path, 2025, ["2025-04-01"])
     with pytest.raises(SystemExit, match="commit unknown"):
         rx.open_run(tmp_path, 2025, True)
+
+
+def _git(root, *args):
+    cmd = ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t", *args]
+    return subprocess.run(cmd, capture_output=True, text=True, check=True).stdout.strip()
+
+
+def test_prereg_record_digest_and_match_with_commit(tmp_path):
+    doc = tmp_path / rx.PREREG_FILE
+    doc.parent.mkdir()
+    doc.write_text("Status: DRAFT\n")
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-q", "-m", "prereg")
+    head = _git(tmp_path, "rev-parse", "HEAD")
+    digest = hashlib.sha256(b"Status: DRAFT\n").hexdigest()
+    assert rx.prereg_record(head, tmp_path) == {
+        "prereg_sha256": digest,
+        "prereg_matches_commit": True,
+    }
+    doc.write_text("Status: FROZEN\n")
+    edited = rx.prereg_record(head, tmp_path)
+    assert edited["prereg_sha256"] == hashlib.sha256(b"Status: FROZEN\n").hexdigest()
+    assert edited["prereg_matches_commit"] is False
+    assert rx.prereg_record("unknown", tmp_path)["prereg_matches_commit"] is False
+    doc.unlink()
+    assert rx.prereg_record(head, tmp_path) == {
+        "prereg_sha256": "missing",
+        "prereg_matches_commit": False,
+    }
+
+
+def test_open_run_records_prereg_only_on_confirmatory_runs(tmp_path, monkeypatch):
+    monkeypatch.setattr(rx, "analysis_commit", lambda: ("abc123", False))
+    seen = []
+    record = {"prereg_sha256": "d1", "prereg_matches_commit": True}
+    monkeypatch.setattr(rx, "prereg_record", lambda c: seen.append(c) or record)
+    _gamelogs(tmp_path, 2025, ["2025-04-01"])
+    assert rx.open_run(tmp_path, 2025, True).items() >= record.items()
+    assert seen == ["abc123"]
+    _gamelogs(tmp_path, 2026, ["2026-04-01"])
+    assert "prereg_sha256" not in rx.open_run(tmp_path, 2026, False)
+
+
+def test_unconfirmed_season_error_points_at_the_freeze(tmp_path):
+    with pytest.raises(SystemExit, match="after the pre-registration .* is frozen"):
+        rx.open_run(tmp_path, 2025, False)

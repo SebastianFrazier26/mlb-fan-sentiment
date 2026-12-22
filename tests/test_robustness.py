@@ -2,6 +2,7 @@
 small synthetic season: one fanbase (r/CHICubs, team 112) plus r/baseball; also the run
 metadata every S3-S6 run writes."""
 
+import hashlib
 import json
 
 import numpy as np
@@ -490,3 +491,9 @@ def test_study_runs_write_run_metadata(
     assert meta["analysis_commit"] == "abc123"
     assert meta["analysis_dirty"] == str(not confirmatory)
     assert meta["data_dir"] == str(season.resolve())
+    if confirmatory:
+        doc = (reaction.PACKAGE_ROOT / reaction.PREREG_FILE).read_bytes()
+        assert meta["prereg_sha256"] == hashlib.sha256(doc).hexdigest()
+        assert meta["prereg_matches_commit"] == "False"  # abc123 is not a commit
+    else:
+        assert "prereg_sha256" not in meta

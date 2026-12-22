@@ -98,6 +98,8 @@ def alignment_passed(result: str) -> bool:
 
 # Analysis code a run depends on; `:/` anchors each pathspec at the repository root.
 ANALYSIS_PATHS = (":/src", ":/pyproject.toml", ":/uv.lock")
+PACKAGE_ROOT = Path(__file__).resolve().parents[2]
+PREREG_FILE = "docs/preregistration-reverse.md"
 
 
 def analysis_commit() -> tuple[str, bool]:
@@ -113,7 +115,7 @@ def analysis_commit() -> tuple[str, bool]:
             text=True,
             check=True,
         ).stdout.strip()
-        if Path(top).resolve() != here.parents[1]:
+        if Path(top).resolve() != PACKAGE_ROOT:
             return "unknown", True
         here = str(here)
         head = subprocess.run(
@@ -131,6 +133,25 @@ def analysis_commit() -> tuple[str, bool]:
     return head, bool(status.strip())
 
 
+def prereg_record(commit: str, root: Path = PACKAGE_ROOT) -> dict:
+    """Digest of the pre-registration as read now, and whether it equals the copy at `commit`
+    (owner ruling 2026-12-21: recorded on confirmatory runs, never a reason to refuse one).
+    The document is outside ANALYSIS_PATHS, so a clean commit does not imply it matches."""
+    try:
+        now = hashlib.sha256((root / PREREG_FILE).read_bytes()).hexdigest()
+    except OSError:
+        return {"prereg_sha256": "missing", "prereg_matches_commit": False}
+    try:
+        then = subprocess.run(
+            ["git", "-C", str(root), "show", f"{commit}:{PREREG_FILE}"],
+            capture_output=True,
+            check=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return {"prereg_sha256": now, "prereg_matches_commit": False}
+    return {"prereg_sha256": now, "prereg_matches_commit": hashlib.sha256(then).hexdigest() == now}
+
+
 def data_season(data_dir: Path, season: int) -> int:
     """The year the game logs filed under `season` actually cover, read from their dates."""
     gl = gamelog_dir(data_dir, season)
@@ -145,13 +166,14 @@ def open_run(data_dir: Path, season: int, confirmatory: bool) -> dict:
     2026-12-21, replacing the FROZEN-file guard). Only 2026 is exploratory: every other
     season needs `confirmatory`, and 2026 refuses it. The season is the one the game logs
     contain, and must match the request. A confirmatory run needs committed analysis code, so
-    `analysis_commit` names exactly the code that produced it."""
+    `analysis_commit` names exactly the code that produced it, and records the
+    pre-registration it ran under (`prereg_record`)."""
     if confirmatory and season == EXPLORATORY_SEASON:
         raise SystemExit(f"season {season} is exploratory; it cannot be a confirmatory run")
     if not confirmatory and season != EXPLORATORY_SEASON:
         raise SystemExit(
-            f"season {season} is a confirmatory season: pass --confirmatory (only once the "
-            "pre-registration is frozen)"
+            f"season {season} is a confirmatory season: pass --confirmatory. Confirmatory runs "
+            f"are for after the pre-registration ({PREREG_FILE}) is frozen"
         )
     found = data_season(data_dir, season)
     if found != season:
@@ -162,12 +184,13 @@ def open_run(data_dir: Path, season: int, confirmatory: bool) -> dict:
             f"confirmatory run needs committed analysis code (commit {commit}; src/, "
             "pyproject.toml or uv.lock differ from it, or this is not a git checkout)"
         )
-    return {
+    meta = {
         "season": found,
         "confirmatory": confirmatory,
         "analysis_commit": commit,
         "analysis_dirty": dirty,
     }
+    return meta | prereg_record(commit) if confirmatory else meta
 
 
 @dataclass
