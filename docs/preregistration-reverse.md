@@ -88,6 +88,20 @@ Everything below was known when this draft was written. Nothing else was.
    `fansent score-vader`, whose progress lines carry counts and speed only). Neither the R6
    gate nor R3 has been run on a backfilled season: both join sentiment to performance, so
    they run with the confirmatory analysis of each season, after the freeze.
+7. **2026 S1, S2 and S4 re-run at 999 draws** (2026-12-21, merged code `af85f43`, clean, 2026
+   only, exploratory; accepted by `fansent homers`). Runs, under `data/league_v2/runs/`:
+   `2026-12-21-react-999` (S1), `2026-12-21-skill-luck-999` (S2), `2026-12-21-homers` (S4).
+   - S1: the bootstrap now gives 999-draw intervals. A4 OI, team subs: hitters 0.89
+     [0.57, 1.23], pitchers 0.45 [0.19, 0.72]. A5 OI, r/baseball: hitters 1.08
+     [0.18, 2.19], pitchers 0.96 [0.27, 2.02].
+   - S2: dL is unchanged; the bootstrap SE and p are new. A6 hitters dL 0.066
+     [-0.149, 0.238], p = 0.534, q = 0.534. A7 pitchers dL 0.332 [0.060, 0.402], p = 0.006,
+     q = 0.012. p is now 2 (1 + c) / (n + 1). The earlier 199-draw run
+     (`2026-11-23-skill-luck`, older p formula) reported A7 p = 0.015, q = 0.030; the new
+     formula on those same 199 draws gives p = 0.020. A7's z (dL / SE) moves from 3.5 to 3.7.
+   - S4: A12 and A13 are unchanged. A14 and A15 gaps are unchanged; with 999-draw inputs
+     their z are -0.35 and -1.03 (A14) and 1.09 and 0.28 (A15), hitters and pitchers. None
+     of the four is near significance.
 
 ## Data
 
@@ -218,13 +232,13 @@ confirmed only if the sign is the same in every season.
 | F1 | A5 | S1c overreaction, r/baseball, hitters and pitchers | B_s | OI 1.08 (2.6); 0.96 (2.8) | + |
 | F1s | A4u, A5u | A4, A5 without the team-won control (secondary) | B_s | 5.9; 4.7; 2.5; 3.3 | + |
 | F2 skill/luck | A6 | S2 luck overweight, hitters | dL | 0.07 (0.6) | none |
-| F2 | A7 | S2 luck overweight, pitchers | dL | 0.33 (3.5) | + |
+| F2 | A7 | S2 luck overweight, pitchers | dL | 0.33 (3.7) | + |
 | F3 fanbases | A9 | S3 heterogeneity of OI_k | permutation p | p = 0.95 | n/a |
 | F3 | A10 | S3 heterogeneity of dL_k | permutation p | p = 0.84 | n/a |
 | F4 homers | A12 | S4 level gap (team - r/baseball), hitters; pitchers | mean gap | -0.016 (-4.0); -0.023 (-6.3) | - |
 | F4 | A13 | S4 reaction gap, hitters; pitchers | slope gap | 0.012 (4.2); 0.021 (4.7) | + |
 | F4 | A14 | S4 overreaction gap, hitters; pitchers | OI gap | -0.19 (-0.4); -0.51 (-1.0) | none |
-| F4 | A15 | S4 luck gap, hitters; pitchers | dL gap | 0.20 (1.0); 0.04 (0.3) | none |
+| F4 | A15 | S4 luck gap, hitters; pitchers | dL gap | 0.20 (1.1); 0.04 (0.3) | none |
 | F5 context | A16 | S5 x team won, hitters; pitchers | interaction | 0.007 (3.0); 0.034 (8.9) | + |
 | F5 | A17 | S5 x team win%, hitters; pitchers | interaction | 0.001 (0.8); 0.007 (4.1) | none; + |
 | F5 | A18 | S5 x new to team, hitters; pitchers | interaction | 0.012 (2.2); 0.006 (1.1) | none |
@@ -405,6 +419,10 @@ over 20 assignments):
 | OI | 1.0x | 0.514 / 0.514 | 0.40 / 0.50 | 0.20 | 0.08 |
 | OI | 1.5x | 0.514 / 0.514 | 0.93 / 0.97 | 0.90 | 0.84 |
 
+The A7, A14 and A15 rows were computed from the 199-draw z values (A7 3.5). The 999-draw
+re-run (item 7 of "What has already been seen") gives A7 z = 3.7, so its row is slightly
+conservative; the table has not been recomputed.
+
 Reading:
 
 - 2024 and 2025 are about the size of 2026 where it matters (player-day ratios 0.98-1.03
@@ -428,7 +446,8 @@ Reading:
 
 - **D1. Bootstrap size.** The spec says B = 999; the 2026 exploratory runs used the old code
   default of 199 for the bootstrap (permutations were 999). Owner decision 2026-12-20: 999
-  everywhere. Since 2026-12-21 every reverse-study command defaults to 999.
+  everywhere. Since 2026-12-21 every reverse-study command defaults to 999, and 2026 S1, S2
+  and S4 were re-run at 999 (item 7 of "What has already been seen").
 - **D5. A23 added after seeing 2026** (owner decision 2026-12-20), as a secondary family.
 - **D2. Alias sample** (design item 3a), described in "What has already been seen".
 - **D3. Power basis.** The spec's table took each backfill season to be the size of 2026;
