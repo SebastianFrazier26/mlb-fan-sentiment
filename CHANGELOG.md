@@ -2,6 +2,12 @@
 
 ## 2026-12-21
 
+- PR #23 review fixes (branch `feat/owner-rulings-reverse`): `analysis_commit` reports
+  `("unknown", True)` when the enclosing git repository is not this package's own, so a
+  confirmatory run refuses there; the `--sentiment-file` error now says the name must be a
+  relative path inside the data dir; a stray duplicate of `WLSResult.table` is removed; tests
+  read the `s3`-`s6` run metadata and cover `react` and `homers` in the `--prereg` /
+  `--confirmatory` CLI checks.
 - Owner rulings of 2026-12-21 on the review fixes (branch `feat/owner-rulings-reverse`):
   - Multiple testing: a test that cannot be computed is scored p = 1 and stays in its family,
     so BH and Holm use the planned family size (was: left out, family shrank). Column

@@ -178,3 +178,18 @@ def test_analysis_commit_in_and_outside_a_checkout(monkeypatch):
 
     monkeypatch.setattr(rx.subprocess, "run", no_git)
     assert rx.analysis_commit() == ("unknown", True)
+
+
+def test_analysis_commit_refuses_a_foreign_enclosing_repo(monkeypatch, tmp_path):
+    real = rx.subprocess.run
+
+    def other_toplevel(cmd, *a, **k):
+        if "--show-toplevel" in cmd:
+            return rx.subprocess.CompletedProcess(cmd, 0, stdout=f"{tmp_path}\n", stderr="")
+        return real(cmd, *a, **k)
+
+    monkeypatch.setattr(rx.subprocess, "run", other_toplevel)
+    assert rx.analysis_commit() == ("unknown", True)
+    _gamelogs(tmp_path, 2025, ["2025-04-01"])
+    with pytest.raises(SystemExit, match="commit unknown"):
+        rx.open_run(tmp_path, 2025, True)

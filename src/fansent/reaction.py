@@ -102,9 +102,20 @@ ANALYSIS_PATHS = (":/src", ":/pyproject.toml", ":/uv.lock")
 
 def analysis_commit() -> tuple[str, bool]:
     """(HEAD of the checkout this package runs from, whether the analysis code differs from it,
-    untracked files under src/ included). ("unknown", True) outside a git checkout."""
-    here = str(Path(__file__).resolve().parent)
+    untracked files under src/ included). ("unknown", True) outside a git checkout, or when the
+    enclosing repository is not this package's own (an install nested in another repo would
+    otherwise report that repo's commit)."""
+    here = Path(__file__).resolve().parent
     try:
+        top = subprocess.run(
+            ["git", "-C", str(here), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        if Path(top).resolve() != here.parents[1]:
+            return "unknown", True
+        here = str(here)
         head = subprocess.run(
             ["git", "-C", here, "rev-parse", "HEAD"], capture_output=True, text=True, check=True
         ).stdout.strip()
@@ -157,10 +168,6 @@ def open_run(data_dir: Path, season: int, confirmatory: bool) -> dict:
         "analysis_commit": commit,
         "analysis_dirty": dirty,
     }
-
-
-def table(self) -> pd.DataFrame:
-    return pd.DataFrame({"term": self.names, "coef": self.coef, "se": self.se})
 
 
 @dataclass
@@ -355,7 +362,10 @@ def check_sentiment_file(data_dir: Path, name: str) -> None:
     shared inputs from a sibling dir, and the link is placed by whoever owns the data."""
     rel = Path(name)
     if rel.is_absolute() or ".." in rel.parts:
-        raise SystemExit(f"--sentiment-file {name!r} resolves outside the data dir {data_dir}")
+        raise SystemExit(
+            f"--sentiment-file {name!r} must be a relative path inside the data dir {data_dir} "
+            "(no absolute path, no '..')"
+        )
     path = Path(data_dir) / rel
     if not path.is_file():
         raise SystemExit(f"--sentiment-file {name!r}: {path} is not a file")

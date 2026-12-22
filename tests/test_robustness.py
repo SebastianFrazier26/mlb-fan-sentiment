@@ -1,5 +1,6 @@
 """End-to-end checks of the S1 robustness switches (R2-R6) and the fan-accuracy test on a
-small synthetic season: one fanbase (r/CHICubs, team 112) plus r/baseball."""
+small synthetic season: one fanbase (r/CHICubs, team 112) plus r/baseball; also the run
+metadata every S3-S6 run writes."""
 
 import json
 
@@ -7,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from fansent import accuracy, reaction
+from fansent import accuracy, context, fanbase_rank, homers, reaction, skill_luck, trades
 from fansent import daypanel as dp
 
 TEAM = 112
@@ -423,3 +424,69 @@ def test_skill_luck_boot_p_standard_form():
     assert skill_luck.boot_p(d) == pytest.approx(2 * (1 + 2) / 21)
     assert skill_luck.boot_p(np.ones(199)) == pytest.approx(2 / 200)
     assert skill_luck.boot_p(np.r_[np.ones(10), -np.ones(10)]) == 1.0
+
+
+def _s4_inputs(out):
+    out.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(
+        {
+            "analysis": ["A4", "A5", "A4", "A5"],
+            "label": ["hitting t", "hitting b", "pitching t", "pitching b"],
+            "estimate": [0.2, 0.1, 0.3, 0.1],
+            "se": [0.05] * 4,
+        }
+    ).to_csv(out / "s1_results.csv", index=False)
+    pd.DataFrame(
+        {"group": ["hitting", "pitching"], "dL": [0.1, 0.2], "se_boot": [0.05, 0.05]}
+    ).to_csv(out / "s2_results.csv", index=False)
+    return out
+
+
+@pytest.fixture
+def stub_fits(monkeypatch):
+    """The one-team synthetic season cannot fit S2's skill/luck regressions or S3's per-fanbase
+    estimators; these stand-ins let S3, S4 and S6 run through to the metadata they write."""
+
+    class Fit:
+        coef, names, dL, n_fan = np.ones(3), ["a", "b", "c"], 0.1, 10
+
+    per_fanbase = lambda *a: lambda p: p.groupby("fanbase").size().astype(float)
+    monkeypatch.setattr(skill_luck, "fit_bench", lambda b, g: Fit())
+    monkeypatch.setattr(skill_luck, "fit_s2", lambda f, b, g: Fit())
+    monkeypatch.setattr(skill_luck, "luck_share", lambda c, g: 0.5)
+    monkeypatch.setattr(
+        skill_luck, "bootstrap_dl", lambda f, b, g, n, s: pd.DataFrame({"dL": np.linspace(0, 1, n)})
+    )
+    monkeypatch.setattr(fanbase_rank, "dl_estimator", per_fanbase)
+    monkeypatch.setattr(fanbase_rank, "oi_estimator", per_fanbase)
+    monkeypatch.setattr(homers, "check_runs", lambda *a: None)
+    monkeypatch.setattr(trades, "early_slope_gap", lambda ev: (0.1, 0.05, 3, 2))
+
+
+STUDIES = {
+    "s3": lambda d, c, o: fanbase_rank.run(d, 2026, c, n_perm=9, n_boot=5, out_dir=o),
+    "s4": lambda d, c, o: homers.run(
+        d, 2026, c, _s4_inputs(o / "in"), o / "in", o, n_boot=reaction.REGISTERED_DRAWS
+    ),
+    "s5": lambda d, c, o: context.run(d, 2026, c, o),
+    "s6": lambda d, c, o: trades.run(d, 2026, c, o),
+}
+
+
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+@pytest.mark.parametrize("confirmatory", [False, True])
+@pytest.mark.parametrize("study", sorted(STUDIES))
+def test_study_runs_write_run_metadata(
+    study, confirmatory, season, tmp_path, monkeypatch, stub_fits
+):
+    if confirmatory:
+        # Makes the synthetic 2026 season a confirmatory one, as 2023-2025 are.
+        monkeypatch.setattr(reaction, "EXPLORATORY_SEASON", 2099)
+    monkeypatch.setattr(reaction, "analysis_commit", lambda: ("abc123", not confirmatory))
+    STUDIES[study](season, confirmatory, tmp_path)
+    meta = pd.read_csv(tmp_path / f"{study}_meta.csv", header=None, index_col=0)[1]
+    assert meta["season"] == "2026"
+    assert meta["confirmatory"] == str(confirmatory)
+    assert meta["analysis_commit"] == "abc123"
+    assert meta["analysis_dirty"] == str(not confirmatory)
+    assert meta["data_dir"] == str(season.resolve())

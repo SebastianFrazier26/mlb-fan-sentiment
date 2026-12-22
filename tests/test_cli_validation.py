@@ -48,7 +48,7 @@ def test_sentiment_file_must_stay_in_data_dir(tmp_path, name, capsys):
     data.mkdir()
     (tmp_path / "sentiment.csv").write_text("x\n")
     argv = ["--data-dir", str(data), "react", "--sentiment-file", name]
-    assert "outside the data dir" in _exit(argv, capsys)
+    assert "must be a relative path inside the data dir" in _exit(argv, capsys)
 
 
 def test_sentiment_file_missing_and_ok(tmp_path):
@@ -80,8 +80,13 @@ def test_symlinked_sentiment_file_is_accepted(tmp_path):
         reaction.check_sentiment_file(data, "dangling.csv")
 
 
-@pytest.mark.parametrize("cmd", ["skill-luck", "fanbases", "accuracy", "context", "trades"])
+@pytest.mark.parametrize(
+    "cmd", ["react", "skill-luck", "fanbases", "homers", "accuracy", "context", "trades"]
+)
 def test_prereg_flag_replaced_by_confirmatory(cmd, tmp_path, capsys):
+    (tmp_path / "sentiment.csv").write_text("x\n")
     base = ["--data-dir", str(tmp_path), cmd, "--out", str(tmp_path / "o")]
+    if cmd == "homers":
+        base += ["--s1-dir", str(tmp_path), "--s2-dir", str(tmp_path)]
     assert "unrecognized arguments: --prereg" in _exit([*base, "--prereg", "x.md"], capsys)
     assert "pass --confirmatory" in _exit([*base, "--season", "2025"], capsys)
